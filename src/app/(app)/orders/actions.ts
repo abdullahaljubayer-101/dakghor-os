@@ -8,6 +8,7 @@ import type { OrderRow, OrderStatus } from "@/lib/database.types"
 import { fetchOrdersSince, ShopifyError } from "@/lib/integrations/shopify"
 import {
   bulkCreateOrders,
+  getBalance,
   getDeliveryStatus,
   SteadfastAuthError,
   SteadfastError,
@@ -190,6 +191,9 @@ export async function sendToSteadfastAction(orderIds: string[]): Promise<ActionR
 // ---------- Sync status from Steadfast ----------
 
 const SYNC_CONCURRENCY = 8
+// Steadfast locks the keys for an hour after 10 failed requests in 5 minutes, and it answers 401 for parcels it
+// doesn't know. Stop well before that limit.
+const MAX_REJECTED_LOOKUPS = 5
 
 export async function syncSteadfastAction(): Promise<ActionResult> {
   const ctx = await requireBusiness()
@@ -215,13 +219,22 @@ export async function syncSteadfastAction(): Promise<ActionResult> {
   }
   if (!orders.length) return { ok: true, message: firstSync ? "No orders to check yet." : "No Processing orders to check." }
 
+  // Prove the keys work once, so a 401 on a single parcel below can't be mistaken for wrong keys.
+  try {
+    await getBalance(creds)
+  } catch (e) {
+    return fail(`Sync stopped: ${errorMessage(e)}`)
+  }
+
   const counts = { complete: 0, cancelled: 0, processing: 0, notFound: 0 }
   const problems: string[] = []
   let stopped: string | null = null
+  let rejected = 0
+  let limitReached = false
   let next = 0
 
   async function worker() {
-    while (!stopped && next < orders.length) {
+    while (!stopped && !limitReached && next < orders.length) {
       const order = orders[next++]
       try {
         const lookup = await getDeliveryStatus(
@@ -232,6 +245,7 @@ export async function syncSteadfastAction(): Promise<ActionResult> {
         )
         if (!lookup.found) {
           counts.notFound++
+          if (lookup.rejected && ++rejected >= MAX_REJECTED_LOOKUPS) limitReached = true
           continue
         }
         const newStatus = orderStatusFromSteadfast(lookup.deliveryStatus)
@@ -261,11 +275,15 @@ export async function syncSteadfastAction(): Promise<ActionResult> {
   }
 
   refresh()
+  const checked = Math.min(next, orders.length)
   const summary =
-    `Checked ${orders.length} order${orders.length === 1 ? "" : "s"}: ` +
+    `Checked ${checked} order${checked === 1 ? "" : "s"}: ` +
     `${counts.complete} complete, ${counts.cancelled} cancelled, ${counts.processing} still processing` +
     (counts.notFound ? `, ${counts.notFound} not found in Steadfast` : "") +
-    "."
+    "." +
+    (limitReached
+      ? ` Stopped early after ${MAX_REJECTED_LOOKUPS} orders Steadfast didn't recognize, so your keys don't get locked out. ${orders.length - checked} left unchecked; run Sync again in 5 minutes.`
+      : "")
   if (stopped) return fail(`Sync stopped: ${stopped}`, problems)
   return { ok: problems.length === 0, message: summary, details: problems }
 }

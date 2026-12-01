@@ -10,7 +10,7 @@ export function showResult(result: ActionResult) {
   const description = details
     ? details.slice(0, 8).join("\n") + (details.length > 8 ? `\n…and ${details.length - 8} more` : "")
     : undefined
-  const options = { description, duration: details ? 15000 : 4000, style: { whiteSpace: "pre-line" as const } }
+  const options = { description, duration: details ? 20000 : 8000, style: { whiteSpace: "pre-line" as const } }
   if (result.ok) toast.success(result.message, options)
   else if (details && result.message.startsWith("Sent")) toast.warning(result.message, options)
   else toast.error(result.message, options)

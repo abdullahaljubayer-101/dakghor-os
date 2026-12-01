@@ -8,7 +8,12 @@ export class SteadfastError extends Error {}
 /** Wrong keys or a lockout. Stop immediately: repeated 401s lock the keys out for an hour. */
 export class SteadfastAuthError extends SteadfastError {}
 
-async function request(creds: SteadfastCredentials, path: string, init?: RequestInit): Promise<Response> {
+async function request(
+  creds: SteadfastCredentials,
+  path: string,
+  init?: RequestInit,
+  { allowUnauthorized = false } = {},
+): Promise<Response> {
   let res: Response
   try {
     res = await fetch(`${BASE_URL}${path}`, {
@@ -24,7 +29,7 @@ async function request(creds: SteadfastCredentials, path: string, init?: Request
   } catch {
     throw new SteadfastError("Could not reach Steadfast. Check your internet connection and try again.")
   }
-  if (res.status === 401) throw new SteadfastAuthError("Steadfast rejected the API key or secret key.")
+  if (res.status === 401 && !allowUnauthorized) throw new SteadfastAuthError("Steadfast rejected the API key or secret key.")
   if (res.status === 403) throw new SteadfastAuthError("Steadfast says your account is not allowed right now (inactive or KYC).")
   if (res.status === 429) throw new SteadfastAuthError("Steadfast is rate-limiting these keys. Wait a while and try again.")
   return res
@@ -93,7 +98,10 @@ export async function bulkCreateOrders(creds: SteadfastCredentials, parcels: Ste
   return results
 }
 
-export type StatusLookup = { found: true; deliveryStatus: string } | { found: false }
+export type StatusLookup =
+  | { found: true; deliveryStatus: string }
+  /** `rejected`: Steadfast answered 401, which for one parcel means "not yours / unknown". It counts toward their lockout. */
+  | { found: false; rejected?: boolean }
 
 /** Current delivery status by consignment ID (when we booked it) or by invoice (our order number). */
 export async function getDeliveryStatus(
@@ -104,7 +112,9 @@ export async function getDeliveryStatus(
     "consignmentId" in by
       ? `/status_by_cid/${by.consignmentId}`
       : `/status_by_invoice/${encodeURIComponent(by.invoice)}`
-  const res = await request(creds, path)
+  // Call getBalance first to prove the keys work: after that, a 401 here is about this one parcel, not the keys.
+  const res = await request(creds, path, undefined, { allowUnauthorized: true })
+  if (res.status === 401) return { found: false, rejected: true }
   if (res.status === 404) return { found: false }
   if (!res.ok) throw new SteadfastError(`Steadfast answered ${res.status}.`)
   const json = (await res.json()) as { status?: number; delivery_status?: string }
