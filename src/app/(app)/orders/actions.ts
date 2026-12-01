@@ -192,8 +192,8 @@ export async function sendToSteadfastAction(orderIds: string[]): Promise<ActionR
 
 const SYNC_CONCURRENCY = 8
 // Steadfast locks the keys for an hour after 10 failed requests in 5 minutes, and it answers 401 for parcels it
-// doesn't know. Stop well before that limit.
-const MAX_REJECTED_LOOKUPS = 5
+// doesn't know. Stop well before that limit: with 8 lookups in flight, at most 2 + 7 = 9 can fail in one sync.
+const MAX_REJECTED_LOOKUPS = 2
 
 export async function syncSteadfastAction(): Promise<ActionResult> {
   const ctx = await requireBusiness()
@@ -281,7 +281,7 @@ export async function syncSteadfastAction(): Promise<ActionResult> {
     `${counts.complete} complete, ${counts.cancelled} cancelled, ${counts.processing} still processing` +
     (counts.notFound ? `, ${counts.notFound} not found in Steadfast` : "") +
     "." +
-    (limitReached
+    (limitReached && checked < orders.length
       ? ` Stopped early after ${MAX_REJECTED_LOOKUPS} orders Steadfast didn't recognize, so your keys don't get locked out. ${orders.length - checked} left unchecked; run Sync again in 5 minutes.`
       : "")
   if (stopped) return fail(`Sync stopped: ${stopped}`, problems)
