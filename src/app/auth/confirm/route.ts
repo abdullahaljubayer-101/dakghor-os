@@ -12,21 +12,29 @@ export async function GET(request: NextRequest) {
   const nextParam = searchParams.get("next") ?? "/orders"
   const next = nextParam.startsWith("/") && !nextParam.startsWith("//") ? nextParam : "/orders"
 
-  const supabase = await createClient()
-  let error: { message: string } | null = null
-
-  if (tokenHash && type) {
-    ;({ error } = await supabase.auth.verifyOtp({ type, token_hash: tokenHash }))
-  } else if (code) {
-    ;({ error } = await supabase.auth.exchangeCodeForSession(code))
-  } else {
-    error = { message: "This link is incomplete." }
-  }
-
-  if (error) {
+  const toLogin = (message: string, kind: "error" | "notice" = "error") => {
     const url = new URL("/login", origin)
-    url.searchParams.set("error", "That link is invalid or has expired. Log in, or register again to get a new one.")
+    url.searchParams.set(kind, message)
     return NextResponse.redirect(url)
   }
+
+  // Supabase sends expired or reused links back here with an error description.
+  if (searchParams.get("error_description")) {
+    return toLogin("That link is invalid or has expired. Log in, or use \"Send the link again\".")
+  }
+
+  const supabase = await createClient()
+  if (tokenHash && type) {
+    const { error } = await supabase.auth.verifyOtp({ type, token_hash: tokenHash })
+    if (error) return toLogin("That link is invalid or has expired. Log in, or use \"Send the link again\".")
+  } else if (code) {
+    const { error } = await supabase.auth.exchangeCodeForSession(code)
+    // Supabase already confirmed the email before redirecting here. Signing in automatically only works in the
+    // browser that registered, so on another device we just ask for a normal log in.
+    if (error) return toLogin("Your email is confirmed. Log in to continue.", "notice")
+  } else {
+    return toLogin("This link is incomplete.")
+  }
+
   return NextResponse.redirect(new URL(next, origin))
 }

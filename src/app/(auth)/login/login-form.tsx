@@ -11,7 +11,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { loginAction } from "../actions"
 
 export function LoginForm() {
-  const linkError = useSearchParams().get("error") ?? undefined
+  const searchParams = useSearchParams()
+  const linkError = searchParams.get("error") ?? undefined
+  const notice = searchParams.get("notice")
   const [state, action, pending] = useActionState(loginAction, {})
 
   return (
@@ -23,6 +25,11 @@ export function LoginForm() {
       <CardContent>
         <form action={action} className="grid gap-4">
           <FormError message={state.error ?? linkError} />
+          {notice && !state.error && (
+            <p role="status" className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+              {notice}
+            </p>
+          )}
           <FormField id="email" label="Email" type="email" autoComplete="email" required error={state.fieldErrors?.email} />
           <FormField
             id="password"
