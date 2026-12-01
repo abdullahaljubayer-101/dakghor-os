@@ -76,7 +76,7 @@ async function graphql<T>(
       continue
     }
     if (json.errors?.length) {
-      const msg = json.errors.map((e) => e.message).join("; ")
+      const msg = [...new Set(json.errors.map((e) => e.message))].join("; ")
       if (/access denied|protected customer data/i.test(msg)) {
         throw new ShopifyError(
           `Shopify denied access: ${msg}. Allow the needed scopes and protected customer data (name, phone, address) for the app.`,
@@ -112,7 +112,6 @@ const ORDERS_QUERY = /* GraphQL */ `
         totalPriceSet { shopMoney { amount } }
         shippingAddress { name phone address1 address2 city zip }
         billingAddress { name phone }
-        customer { firstName lastName }
         shippingLine { title }
         lineItems(first: 100) {
           nodes {
@@ -146,7 +145,6 @@ interface ShopifyOrderNode {
     zip: string | null
   } | null
   billingAddress: { name: string | null; phone: string | null } | null
-  customer: { firstName: string | null; lastName: string | null } | null
   shippingLine: { title: string } | null
   lineItems: {
     nodes: {
@@ -176,7 +174,6 @@ export interface FetchedOrder {
 
 function toFetchedOrder(n: ShopifyOrderNode): FetchedOrder {
   const ship = n.shippingAddress
-  const customerName = [n.customer?.firstName, n.customer?.lastName].filter(Boolean).join(" ")
   const cancelled = Boolean(n.cancelledAt)
   // A cancelled order has every quantity and its current total at 0, so keep what was originally ordered.
   const quantity = (i: ShopifyOrderNode["lineItems"]["nodes"][number]) => (cancelled ? i.quantity : i.currentQuantity)
@@ -185,7 +182,8 @@ function toFetchedOrder(n: ShopifyOrderNode): FetchedOrder {
     orderNumber: n.name.replace(/^#/, ""),
     createdAt: n.createdAt,
     cancelled,
-    customerName: (ship?.name || n.billingAddress?.name || customerName || "").trim(),
+    // Names come from the addresses: reading the customer record would need the extra read_customers scope.
+    customerName: (ship?.name || n.billingAddress?.name || "").trim(),
     phone: (ship?.phone || n.billingAddress?.phone || n.phone || "").trim(),
     address: [ship?.address1, ship?.address2].filter(Boolean).join(", ").trim(),
     city: [ship?.city, ship?.zip].filter(Boolean).join(" ").trim(),

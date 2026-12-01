@@ -1,12 +1,15 @@
 import "server-only"
 
 import { redirect } from "next/navigation"
+import { connection } from "next/server"
 
 import { decryptSecret } from "@/lib/crypto"
 import { createClient } from "@/lib/supabase/server"
 
 /** The signed-in user and their business. Redirects to /login when signed out. */
 export async function requireBusiness() {
+  // Session data is per request: tell Next.js not to try to prerender anything below this point.
+  await connection()
   const supabase = await createClient()
   const { data: userData } = await supabase.auth.getUser()
   const user = userData.user
