@@ -1,0 +1,62 @@
+import type { OrderRow, OrderStatus, PaymentStatus } from "@/lib/database.types"
+
+export const PAYMENT_STATUSES: { value: PaymentStatus; label: string }[] = [
+  { value: "unpaid", label: "Unpaid" },
+  { value: "paid_bkash", label: "Paid (bKash)" },
+  { value: "paid_cod", label: "Paid (COD)" },
+]
+
+export const ORDER_STATUSES: { value: OrderStatus; label: string }[] = [
+  { value: "pending", label: "Pending" },
+  { value: "hold", label: "Hold" },
+  { value: "processing", label: "Processing" },
+  { value: "complete", label: "Complete" },
+  { value: "cancelled", label: "Cancelled" },
+]
+
+export const paymentLabel = (v: PaymentStatus) => PAYMENT_STATUSES.find((s) => s.value === v)?.label ?? v
+export const orderLabel = (v: OrderStatus) => ORDER_STATUSES.find((s) => s.value === v)?.label ?? v
+
+export const isPaymentStatus = (v: unknown): v is PaymentStatus =>
+  PAYMENT_STATUSES.some((s) => s.value === v)
+export const isOrderStatus = (v: unknown): v is OrderStatus => ORDER_STATUSES.some((s) => s.value === v)
+
+export interface OrderItem {
+  name: string
+  quantity: number
+  unitPrice: number
+  total: number
+}
+
+export function orderItems(order: Pick<OrderRow, "items">): OrderItem[] {
+  return Array.isArray(order.items) ? (order.items as unknown as OrderItem[]) : []
+}
+
+/** Bangladeshi mobile numbers in Steadfast's format: 11 digits starting 01. Returns null if it can't be made valid. */
+export function normalizeBdPhone(raw: string | null | undefined): string | null {
+  let digits = (raw ?? "").replace(/\D/g, "")
+  if (digits.startsWith("880")) digits = digits.slice(2) // 8801XXXXXXXXX -> 01XXXXXXXXX
+  else if (digits.length === 10 && digits.startsWith("1")) digits = "0" + digits
+  return /^01\d{9}$/.test(digits) ? digits : null
+}
+
+/** What the rider collects: the order total, unless it was prepaid with bKash. */
+export function codAmount(order: Pick<OrderRow, "payment_status" | "total_amount">): number {
+  return order.payment_status === "paid_bkash" ? 0 : Number(order.total_amount)
+}
+
+const money = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2))
+
+/** One line per product, e.g. "Capybara K410 x1 - 300/=" (the price is the line total). */
+export function itemsNote(items: OrderItem[]): string {
+  return items.map((i) => `${i.name} x${i.quantity} - ${money(i.total)}/=`).join("\n")
+}
+
+export const formatTaka = (n: number) => "Tk " + Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 })
+
+/** Steadfast delivery status -> our order status, for orders that are being processed. */
+export function orderStatusFromSteadfast(deliveryStatus: string): OrderStatus {
+  if (deliveryStatus === "delivered") return "complete"
+  if (deliveryStatus === "cancelled") return "cancelled"
+  return "processing"
+}

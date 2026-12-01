@@ -1,0 +1,65 @@
+import "server-only"
+
+import { redirect } from "next/navigation"
+
+import { decryptSecret } from "@/lib/crypto"
+import { createClient } from "@/lib/supabase/server"
+
+/** The signed-in user and their business. Redirects to /login when signed out. */
+export async function requireBusiness() {
+  const supabase = await createClient()
+  const { data: userData } = await supabase.auth.getUser()
+  const user = userData.user
+  if (!user) redirect("/login")
+
+  const { data: business, error } = await supabase
+    .from("businesses")
+    .select("*")
+    .eq("owner_id", user.id)
+    .single()
+  if (error || !business) throw new Error("Could not load your business. Please sign in again.")
+
+  return { supabase, user, business }
+}
+
+export type SessionContext = Awaited<ReturnType<typeof requireBusiness>>
+
+export interface ShopifyCredentials {
+  storeDomain: string
+  clientId: string
+  clientSecret: string
+}
+
+export interface SteadfastCredentials {
+  apiKey: string
+  secretKey: string
+}
+
+async function loadSecrets(ctx: SessionContext) {
+  const { data } = await ctx.supabase
+    .from("business_secrets")
+    .select("*")
+    .eq("business_id", ctx.business.id)
+    .maybeSingle()
+  return data
+}
+
+export async function getShopifyCredentials(ctx: SessionContext): Promise<ShopifyCredentials | null> {
+  const { shopify_store_domain, shopify_client_id } = ctx.business
+  const secrets = await loadSecrets(ctx)
+  if (!shopify_store_domain || !shopify_client_id || !secrets?.shopify_client_secret) return null
+  return {
+    storeDomain: shopify_store_domain,
+    clientId: shopify_client_id,
+    clientSecret: decryptSecret(secrets.shopify_client_secret),
+  }
+}
+
+export async function getSteadfastCredentials(ctx: SessionContext): Promise<SteadfastCredentials | null> {
+  const secrets = await loadSecrets(ctx)
+  if (!secrets?.steadfast_api_key || !secrets?.steadfast_secret_key) return null
+  return {
+    apiKey: decryptSecret(secrets.steadfast_api_key),
+    secretKey: decryptSecret(secrets.steadfast_secret_key),
+  }
+}

@@ -1,0 +1,190 @@
+// Generated from the Supabase schema (supabase gen types). Regenerate after changing the database.
+export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
+
+export type Database = {
+  __InternalSupabase: {
+    PostgrestVersion: "17.1"
+  }
+  public: {
+    Tables: {
+      business_secrets: {
+        Row: {
+          business_id: string
+          shopify_client_secret: string | null
+          steadfast_api_key: string | null
+          steadfast_secret_key: string | null
+          updated_at: string
+        }
+        Insert: {
+          business_id: string
+          shopify_client_secret?: string | null
+          steadfast_api_key?: string | null
+          steadfast_secret_key?: string | null
+          updated_at?: string
+        }
+        Update: {
+          business_id?: string
+          shopify_client_secret?: string | null
+          steadfast_api_key?: string | null
+          steadfast_secret_key?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "business_secrets_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: true
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      businesses: {
+        Row: {
+          created_at: string
+          id: string
+          invoice_footer: string | null
+          name: string
+          owner_id: string
+          owner_name: string
+          shopify_client_id: string | null
+          shopify_connected: boolean
+          shopify_last_order_created_at: string | null
+          shopify_store_domain: string | null
+          steadfast_connected: boolean
+          steadfast_initial_sync_at: string | null
+          updated_at: string
+          website: string | null
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          invoice_footer?: string | null
+          name: string
+          owner_id: string
+          owner_name: string
+          shopify_client_id?: string | null
+          shopify_connected?: boolean
+          shopify_last_order_created_at?: string | null
+          shopify_store_domain?: string | null
+          steadfast_connected?: boolean
+          steadfast_initial_sync_at?: string | null
+          updated_at?: string
+          website?: string | null
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          invoice_footer?: string | null
+          name?: string
+          owner_id?: string
+          owner_name?: string
+          shopify_client_id?: string | null
+          shopify_connected?: boolean
+          shopify_last_order_created_at?: string | null
+          shopify_store_domain?: string | null
+          steadfast_connected?: boolean
+          steadfast_initial_sync_at?: string | null
+          updated_at?: string
+          website?: string | null
+        }
+        Relationships: []
+      }
+      orders: {
+        Row: {
+          address: string
+          business_id: string
+          city: string
+          created_at: string
+          customer_name: string
+          customer_note: string | null
+          id: string
+          items: Json
+          order_number: string
+          order_status: Database["public"]["Enums"]["order_status"]
+          payment_status: Database["public"]["Enums"]["payment_status"]
+          phone: string
+          sent_to_steadfast_at: string | null
+          shipping_title: string | null
+          shopify_created_at: string
+          shopify_order_id: number
+          steadfast_checked_at: string | null
+          steadfast_consignment_id: number | null
+          steadfast_status: string | null
+          steadfast_tracking_code: string | null
+          total_amount: number
+          updated_at: string
+        }
+        Insert: {
+          address?: string
+          business_id: string
+          city?: string
+          created_at?: string
+          customer_name?: string
+          customer_note?: string | null
+          id?: string
+          items?: Json
+          order_number: string
+          order_status?: Database["public"]["Enums"]["order_status"]
+          payment_status?: Database["public"]["Enums"]["payment_status"]
+          phone?: string
+          sent_to_steadfast_at?: string | null
+          shipping_title?: string | null
+          shopify_created_at: string
+          shopify_order_id: number
+          steadfast_checked_at?: string | null
+          steadfast_consignment_id?: number | null
+          steadfast_status?: string | null
+          steadfast_tracking_code?: string | null
+          total_amount?: number
+          updated_at?: string
+        }
+        Update: {
+          address?: string
+          business_id?: string
+          city?: string
+          created_at?: string
+          customer_name?: string
+          customer_note?: string | null
+          id?: string
+          items?: Json
+          order_number?: string
+          order_status?: Database["public"]["Enums"]["order_status"]
+          payment_status?: Database["public"]["Enums"]["payment_status"]
+          phone?: string
+          sent_to_steadfast_at?: string | null
+          shipping_title?: string | null
+          shopify_created_at?: string
+          shopify_order_id?: number
+          steadfast_checked_at?: string | null
+          steadfast_consignment_id?: number | null
+          steadfast_status?: string | null
+          steadfast_tracking_code?: string | null
+          total_amount?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "orders_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+    }
+    Views: { [_ in never]: never }
+    Functions: { [_ in never]: never }
+    Enums: {
+      order_status: "pending" | "hold" | "processing" | "complete" | "cancelled"
+      payment_status: "unpaid" | "paid_bkash" | "paid_cod"
+    }
+    CompositeTypes: { [_ in never]: never }
+  }
+}
+
+export type OrderRow = Database["public"]["Tables"]["orders"]["Row"]
+export type BusinessRow = Database["public"]["Tables"]["businesses"]["Row"]
+export type OrderStatus = Database["public"]["Enums"]["order_status"]
+export type PaymentStatus = Database["public"]["Enums"]["payment_status"]

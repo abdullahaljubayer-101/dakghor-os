@@ -1,0 +1,158 @@
+import { ArrowLeftIcon } from "lucide-react"
+import type { Metadata } from "next"
+import Link from "next/link"
+import { notFound } from "next/navigation"
+import { Suspense } from "react"
+import { z } from "zod"
+
+import { OrderStatusBadge, PaymentStatusBadge } from "@/components/status-badges"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Skeleton } from "@/components/ui/skeleton"
+import { requireBusiness } from "@/lib/dal"
+import { codAmount, formatTaka, orderItems } from "@/lib/orders"
+
+import { OrderControls } from "./order-controls"
+
+export const metadata: Metadata = { title: "Order" }
+
+export default function OrderPage({ params }: PageProps<"/orders/[id]">) {
+  return (
+    <div className="grid gap-4">
+      <Link
+        href="/orders"
+        className="flex w-fit items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
+      >
+        <ArrowLeftIcon className="size-4" />
+        All orders
+      </Link>
+      <Suspense fallback={<Skeleton className="h-96 w-full" />}>
+        <OrderDetail params={params} />
+      </Suspense>
+    </div>
+  )
+}
+
+const dateFmt = new Intl.DateTimeFormat("en-GB", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: "Asia/Dhaka",
+})
+
+async function OrderDetail({ params }: { params: PageProps<"/orders/[id]">["params"] }) {
+  const { id } = await params
+  if (!z.uuid().safeParse(id).success) notFound()
+
+  const { supabase, business } = await requireBusiness()
+  const { data: order } = await supabase.from("orders").select("*").eq("id", id).maybeSingle()
+  if (!order) notFound()
+
+  const items = orderItems(order)
+  const company = { name: business.name, website: business.website ?? "", footer: business.invoice_footer ?? "" }
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[1fr_340px] lg:items-start">
+      <div className="grid gap-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="mr-1 text-2xl font-semibold tracking-tight">{order.order_number}</h1>
+          <PaymentStatusBadge status={order.payment_status} />
+          <OrderStatusBadge status={order.order_status} />
+        </div>
+        <p className="-mt-2 text-sm text-muted-foreground">{dateFmt.format(new Date(order.shopify_created_at))}</p>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Customer</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-3 text-sm sm:grid-cols-2">
+            <Info label="Full name" value={order.customer_name} />
+            <Info
+              label="Phone number"
+              value={
+                order.phone ? (
+                  <a href={`tel:${order.phone}`} className="font-mono underline-offset-4 hover:underline">
+                    {order.phone}
+                  </a>
+                ) : null
+              }
+            />
+            <Info label="Address" value={[order.address, order.city].filter(Boolean).join(", ")} className="sm:col-span-2" />
+            {order.shipping_title && <Info label="Shipping" value={order.shipping_title} />}
+            {order.customer_note && <Info label="Customer note" value={order.customer_note} className="sm:col-span-2" />}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Items</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-3 text-sm">
+            {items.length === 0 && <p className="text-muted-foreground">No items.</p>}
+            {items.map((item, i) => (
+              <div key={i} className="flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <p className="font-medium">{item.name}</p>
+                  <p className="text-muted-foreground">
+                    {item.quantity} × {formatTaka(item.unitPrice)}
+                  </p>
+                </div>
+                <p className="shrink-0 font-medium">{formatTaka(item.total)}</p>
+              </div>
+            ))}
+            <div className="mt-1 grid gap-1 border-t pt-3">
+              <div className="flex justify-between font-semibold">
+                <span>Order total</span>
+                <span>{formatTaka(Number(order.total_amount))}</span>
+              </div>
+              <div className="flex justify-between text-muted-foreground">
+                <span>Cash to collect (COD)</span>
+                <span>{formatTaka(codAmount(order))}</span>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid gap-4">
+        <OrderControls order={order} company={company} steadfastConnected={business.steadfast_connected} />
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Steadfast</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-3 text-sm">
+            <Info label="Parcel ID" value={order.steadfast_consignment_id ? String(order.steadfast_consignment_id) : null} />
+            <Info
+              label="Tracking code"
+              value={
+                order.steadfast_tracking_code ? (
+                  <a
+                    href={`https://steadfast.com.bd/t/${order.steadfast_tracking_code}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-mono underline underline-offset-4"
+                  >
+                    {order.steadfast_tracking_code}
+                  </a>
+                ) : null
+              }
+            />
+            <Info label="Steadfast status" value={order.steadfast_status?.replaceAll("_", " ")} />
+            <Info
+              label="Last checked"
+              value={order.steadfast_checked_at ? dateFmt.format(new Date(order.steadfast_checked_at)) : null}
+            />
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  )
+}
+
+function Info({ label, value, className }: { label: string; value: React.ReactNode; className?: string }) {
+  return (
+    <div className={className}>
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <div className="mt-0.5 break-words">{value || <span className="text-muted-foreground">-</span>}</div>
+    </div>
+  )
+}
