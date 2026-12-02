@@ -9,7 +9,7 @@ import { OrderStatusBadge, PaymentStatusBadge } from "@/components/status-badges
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { requireBusiness } from "@/lib/dal"
-import { codAmount, formatTaka, orderItems } from "@/lib/orders"
+import { codAmount, formatTaka, orderItems, steadfastConsignmentUrl } from "@/lib/orders"
 
 import { OrderControls } from "./order-controls"
 
@@ -120,7 +120,21 @@ async function OrderDetail({ params }: { params: PageProps<"/orders/[id]">["para
             <CardTitle>Steadfast</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-3 text-sm">
-            <Info label="Parcel ID" value={order.steadfast_consignment_id ? String(order.steadfast_consignment_id) : null} />
+            <Info
+              label="Consignment ID"
+              value={
+                order.steadfast_consignment_id ? (
+                  <a
+                    href={steadfastConsignmentUrl(order.steadfast_consignment_id)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-mono underline underline-offset-4"
+                  >
+                    {order.steadfast_consignment_id}
+                  </a>
+                ) : null
+              }
+            />
             <Info
               label="Tracking code"
               value={

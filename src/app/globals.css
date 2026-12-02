@@ -128,3 +128,18 @@
     @apply font-sans;
   }
 }
+/* Top progress bar while a page or filter is loading */
+@keyframes loading-bar {
+  0% {
+    transform: scaleX(0);
+    opacity: 1;
+  }
+  70% {
+    transform: scaleX(0.85);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}

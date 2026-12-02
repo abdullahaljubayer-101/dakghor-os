@@ -1,6 +1,7 @@
 import "server-only"
 
 import type { ShopifyCredentials } from "@/lib/dal"
+import type { PaymentStatus } from "@/lib/database.types"
 import type { OrderItem } from "@/lib/orders"
 
 const API_VERSION = "2026-10"
@@ -64,7 +65,7 @@ async function graphql<T>(
       cache: "no-store",
     })
     if (res.status === 401 || res.status === 403) {
-      throw new ShopifyError("Shopify refused access. Check that the app has the read_orders and read_all_orders scopes.")
+      throw new ShopifyError("Shopify refused access. Check that the app is installed with its order and fulfillment scopes.")
     }
     if (res.status === 429 || res.status >= 500) {
       await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)))
@@ -106,6 +107,9 @@ const ORDERS_QUERY = /* GraphQL */ `
         name
         createdAt
         cancelledAt
+        displayFinancialStatus
+        displayFulfillmentStatus
+        paymentGatewayNames
         note
         phone
         currentTotalPriceSet { shopMoney { amount } }
@@ -132,6 +136,9 @@ interface ShopifyOrderNode {
   name: string
   createdAt: string
   cancelledAt: string | null
+  displayFinancialStatus: string | null
+  displayFulfillmentStatus: string
+  paymentGatewayNames: string[]
   note: string | null
   phone: string | null
   currentTotalPriceSet: { shopMoney: { amount: string } }
@@ -162,6 +169,9 @@ export interface FetchedOrder {
   orderNumber: string
   createdAt: string
   cancelled: boolean
+  /** Shopify shows the order as Fulfilled. */
+  fulfilled: boolean
+  paymentStatus: PaymentStatus
   customerName: string
   phone: string
   address: string
@@ -170,6 +180,15 @@ export interface FetchedOrder {
   customerNote: string | null
   total: number
   items: OrderItem[]
+}
+
+/**
+ * Paid in Shopify -> Paid (bKash) when bKash was the gateway, otherwise Paid (COD) (including paid orders with no
+ * gateway recorded). Anything other than Paid (pending, refunded, voided...) -> Unpaid.
+ */
+function paymentStatusFromShopify(n: ShopifyOrderNode): PaymentStatus {
+  if (n.displayFinancialStatus !== "PAID") return "unpaid"
+  return n.paymentGatewayNames.some((g) => /bkash/i.test(g)) ? "paid_bkash" : "paid_cod"
 }
 
 function toFetchedOrder(n: ShopifyOrderNode): FetchedOrder {
@@ -182,6 +201,8 @@ function toFetchedOrder(n: ShopifyOrderNode): FetchedOrder {
     orderNumber: n.name.replace(/^#/, ""),
     createdAt: n.createdAt,
     cancelled,
+    fulfilled: n.displayFulfillmentStatus === "FULFILLED",
+    paymentStatus: paymentStatusFromShopify(n),
     // Names come from the addresses: reading the customer record would need the extra read_customers scope.
     customerName: (ship?.name || n.billingAddress?.name || "").trim(),
     phone: (ship?.phone || n.billingAddress?.phone || n.phone || "").trim(),
@@ -226,4 +247,150 @@ export async function fetchOrdersSince(
     after = data.orders.pageInfo.hasNextPage ? data.orders.pageInfo.endCursor : null
   } while (after)
   return total
+}
+
+// ---------- Writing statuses back to Shopify ----------
+
+const orderGid = (shopifyOrderId: number) => `gid://shopify/Order/${shopifyOrderId}`
+
+const ORDER_STATE_QUERY = /* GraphQL */ `
+  query OrderState($id: ID!) {
+    order(id: $id) {
+      cancelledAt
+      displayFulfillmentStatus
+      fulfillmentOrders(first: 20) { nodes { id status } }
+      fulfillments(first: 20) { id displayStatus status }
+    }
+  }
+`
+
+interface OrderState {
+  cancelledAt: string | null
+  displayFulfillmentStatus: string
+  fulfillmentOrders: { nodes: { id: string; status: string }[] }
+  fulfillments: { id: string; displayStatus: string | null; status: string }[]
+}
+
+async function orderState(creds: ShopifyCredentials, token: string, shopifyOrderId: number): Promise<OrderState> {
+  const data = await graphql<{ order: OrderState | null }>(creds, token, ORDER_STATE_QUERY, { id: orderGid(shopifyOrderId) })
+  if (!data.order) throw new ShopifyError("Shopify can't find this order any more.")
+  return data.order
+}
+
+function userErrors(errors: { message: string }[] | undefined) {
+  if (errors?.length) throw new ShopifyError(errors.map((e) => e.message).join("; "))
+}
+
+export interface Tracking {
+  number: string | null
+}
+
+/**
+ * Marks the order Fulfilled (with the Steadfast tracking number, emailing the customer) and Delivered.
+ * Safe to repeat: fulfilled items aren't fulfilled again, and delivered fulfillments are left alone.
+ */
+export async function markFulfilledAndDelivered(
+  creds: ShopifyCredentials,
+  token: string,
+  shopifyOrderId: number,
+  tracking: Tracking,
+): Promise<void> {
+  const state = await orderState(creds, token, shopifyOrderId)
+  if (state.cancelledAt) throw new ShopifyError("the order is cancelled in Shopify, so it can't be fulfilled.")
+
+  const open = state.fulfillmentOrders.nodes.filter((f) => f.status === "OPEN" || f.status === "IN_PROGRESS")
+  if (state.fulfillmentOrders.nodes.some((f) => f.status === "ON_HOLD")) {
+    throw new ShopifyError("the order is on hold in Shopify. Release the hold, then try again.")
+  }
+
+  const fulfillmentIds = state.fulfillments.filter((f) => f.status === "SUCCESS" && f.displayStatus !== "DELIVERED").map((f) => f.id)
+
+  if (open.length) {
+    const data = await graphql<{
+      fulfillmentCreate: { fulfillment: { id: string } | null; userErrors: { message: string }[] }
+    }>(
+      creds,
+      token,
+      /* GraphQL */ `
+        mutation Fulfill($fulfillment: FulfillmentInput!) {
+          fulfillmentCreate(fulfillment: $fulfillment) {
+            fulfillment { id }
+            userErrors { message }
+          }
+        }
+      `,
+      {
+        fulfillment: {
+          lineItemsByFulfillmentOrder: open.map((f) => ({ fulfillmentOrderId: f.id })),
+          notifyCustomer: true,
+          trackingInfo: tracking.number
+            ? { company: "Steadfast", number: tracking.number, url: `https://steadfast.com.bd/t/${tracking.number}` }
+            : { company: "Steadfast" },
+        },
+      },
+    )
+    userErrors(data.fulfillmentCreate.userErrors)
+    if (data.fulfillmentCreate.fulfillment) fulfillmentIds.push(data.fulfillmentCreate.fulfillment.id)
+  }
+
+  for (const fulfillmentId of fulfillmentIds) {
+    const data = await graphql<{ fulfillmentEventCreate: { userErrors: { message: string }[] } }>(
+      creds,
+      token,
+      /* GraphQL */ `
+        mutation Delivered($event: FulfillmentEventInput!) {
+          fulfillmentEventCreate(fulfillmentEvent: $event) {
+            userErrors { message }
+          }
+        }
+      `,
+      { event: { fulfillmentId, status: "DELIVERED" } },
+    )
+    userErrors(data.fulfillmentEventCreate.userErrors)
+  }
+}
+
+/**
+ * Cancels the order: restocks the items, refunds whatever was paid to the original payment method, and emails
+ * the customer. Does nothing if it's already cancelled in Shopify.
+ */
+export async function cancelOrder(
+  creds: ShopifyCredentials,
+  token: string,
+  shopifyOrderId: number,
+  staffNote: string,
+): Promise<void> {
+  const state = await orderState(creds, token, shopifyOrderId)
+  if (state.cancelledAt) return
+  const data = await graphql<{
+    orderCancel: { job: { id: string; done: boolean } | null; orderCancelUserErrors: { message: string }[] }
+  }>(
+    creds,
+    token,
+    /* GraphQL */ `
+      mutation Cancel($orderId: ID!, $staffNote: String) {
+        orderCancel(
+          orderId: $orderId
+          reason: OTHER
+          restock: true
+          refundMethod: { originalPaymentMethodsRefund: true }
+          notifyCustomer: true
+          staffNote: $staffNote
+        ) {
+          job { id done }
+          orderCancelUserErrors { message }
+        }
+      }
+    `,
+    { orderId: orderGid(shopifyOrderId), staffNote: staffNote.slice(0, 255) },
+  )
+  userErrors(data.orderCancel.orderCancelUserErrors)
+
+  // Cancelling runs as a background job in Shopify. Wait briefly so we only report success once it's done.
+  for (let i = 0; i < 10; i++) {
+    const after = await orderState(creds, token, shopifyOrderId)
+    if (after.cancelledAt) return
+    await new Promise((r) => setTimeout(r, 1000))
+  }
+  throw new ShopifyError("Shopify accepted the cancellation but hasn't finished it yet. Check the order in Shopify.")
 }

@@ -3,15 +3,29 @@
 import { refresh } from "next/cache"
 import { z } from "zod"
 
-import { getShopifyCredentials, getSteadfastCredentials, requireBusiness } from "@/lib/dal"
+import {
+  getShopifyCredentials,
+  getSteadfastCredentials,
+  requireBusiness,
+  type SessionContext,
+  type ShopifyCredentials,
+} from "@/lib/dal"
 import type { OrderRow, OrderStatus } from "@/lib/database.types"
-import { fetchOrdersSince, ShopifyError } from "@/lib/integrations/shopify"
+import {
+  cancelOrder,
+  fetchOrdersSince,
+  getAccessToken,
+  markFulfilledAndDelivered,
+  ShopifyError,
+} from "@/lib/integrations/shopify"
 import {
   bulkCreateOrders,
   getBalance,
   getDeliveryStatus,
+  getPaidConsignments,
   SteadfastAuthError,
   SteadfastError,
+  type PaidConsignment,
   type SteadfastParcel,
 } from "@/lib/integrations/steadfast"
 import {
@@ -21,6 +35,7 @@ import {
   itemsNote,
   normalizeBdPhone,
   orderItems,
+  orderLabel,
   orderStatusFromSteadfast,
 } from "@/lib/orders"
 
@@ -40,12 +55,66 @@ function errorMessage(e: unknown): string {
   return "Something went wrong. Please try again."
 }
 
+// ---------- Shared helpers ----------
+
+/** Runs `fn` over `items` with at most `limit` in flight. */
+async function eachLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<void>) {
+  let next = 0
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) await fn(items[next++])
+    }),
+  )
+}
+
+/** One Shopify token per action, fetched only when an order actually needs a Shopify update. */
+function shopifySession(creds: ShopifyCredentials) {
+  let token: Promise<string> | null = null
+  return () => (token ??= getAccessToken(creds))
+}
+
+/** Fills in consignment IDs (and tracking codes) for orders that don't have one yet, matched by invoice. */
+async function saveConsignmentIds(ctx: SessionContext, consignments: PaidConsignment[]): Promise<number> {
+  if (!consignments.length) return 0
+  const byInvoice = new Map(consignments.map((c) => [c.invoice, c]))
+  const missing: { id: string; order_number: string; steadfast_tracking_code: string | null }[] = []
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await ctx.supabase
+      .from("orders")
+      .select("id, order_number, steadfast_tracking_code")
+      .eq("business_id", ctx.business.id)
+      .is("steadfast_consignment_id", null)
+      .range(from, from + 999)
+    if (error) throw error
+    missing.push(...data)
+    if (data.length < 1000) break
+  }
+  let saved = 0
+  await eachLimit(
+    missing.filter((o) => byInvoice.has(o.order_number)),
+    10,
+    async (o) => {
+      const c = byInvoice.get(o.order_number)!
+      const { error } = await ctx.supabase
+        .from("orders")
+        .update({
+          steadfast_consignment_id: c.consignmentId,
+          steadfast_tracking_code: o.steadfast_tracking_code ?? c.trackingCode,
+        })
+        .eq("id", o.id)
+      if (!error) saved++
+    },
+  )
+  return saved
+}
+
 // ---------- Fetch orders from Shopify ----------
 
 export async function fetchOrdersAction(): Promise<ActionResult> {
   const ctx = await requireBusiness()
   const creds = await getShopifyCredentials(ctx)
   if (!creds) return fail("Connect Shopify in Settings first.")
+  const firstFetch = !ctx.business.shopify_last_order_created_at
 
   let added = 0
   try {
@@ -63,7 +132,8 @@ export async function fetchOrdersAction(): Promise<ActionResult> {
         customer_note: o.customerNote,
         total_amount: o.total,
         items: o.items as unknown as OrderRow["items"],
-        order_status: (o.cancelled ? "cancelled" : "pending") as OrderStatus,
+        payment_status: o.paymentStatus,
+        order_status: (o.cancelled ? "cancelled" : o.fulfilled ? "complete" : "pending") as OrderStatus,
       }))
       // Orders already in the app are left untouched (their statuses are yours).
       const { data, error } = await ctx.supabase
@@ -86,8 +156,25 @@ export async function fetchOrdersAction(): Promise<ActionResult> {
     return fail(added ? `Fetched ${added} new orders, then stopped: ${errorMessage(e)}` : errorMessage(e))
   }
 
+  // First fetch: recover consignment IDs of parcels booked before DakghorOS from Steadfast's payment history.
+  let idNote = ""
+  if (firstFetch && added) {
+    const sf = await getSteadfastCredentials(ctx)
+    if (sf) {
+      try {
+        const saved = await saveConsignmentIds(ctx, await getPaidConsignments(sf))
+        idNote = ` Found ${saved} consignment ID${saved === 1 ? "" : "s"} in Steadfast's payment history.`
+      } catch (e) {
+        idNote = ` Could not look up consignment IDs: ${errorMessage(e)}`
+      }
+    }
+  }
+
   refresh()
-  return { ok: true, message: added ? `Fetched ${added} new order${added === 1 ? "" : "s"}.` : "No new orders." }
+  return {
+    ok: true,
+    message: (added ? `Fetched ${added} new order${added === 1 ? "" : "s"}.` : "No new orders.") + idNote,
+  }
 }
 
 // ---------- Send to Steadfast ----------
@@ -188,101 +275,157 @@ export async function sendToSteadfastAction(orderIds: string[]): Promise<ActionR
   return { ok: sent > 0 && problems.length === 0, message: sent ? message : "Nothing was sent.", details: problems }
 }
 
-// ---------- Sync status from Steadfast ----------
+// ---------- Sync order status (Steadfast -> DakghorOS + Shopify) ----------
 
-const SYNC_CONCURRENCY = 8
-// Steadfast locks the keys for an hour after 10 failed requests in 5 minutes, and it answers 401 for parcels it
-// doesn't know. Stop well before that limit: with 8 lookups in flight, at most 2 + 7 = 9 can fail in one sync.
-const MAX_REJECTED_LOOKUPS = 2
+const SYNC_CONCURRENCY = 6
+// Steadfast answers 401 for an order it doesn't know (e.g. a Pending order not sent yet), and 10 of those in
+// 5 minutes lock the keys for an hour. Keep a rolling count across runs and stay under it.
+const REJECTION_WINDOW_MS = 6 * 60 * 1000
+const MAX_REJECTIONS_IN_WINDOW = 8
+const MAX_REJECTIONS_PER_RUN = 5
 
-export async function syncSteadfastAction(): Promise<ActionResult> {
-  const ctx = await requireBusiness()
-  const creds = await getSteadfastCredentials(ctx)
-  if (!creds) return fail("Connect Steadfast in Settings first.")
+/** Applies the change to Shopify first; DakghorOS only changes if Shopify accepted it. */
+async function pushToShopify(
+  creds: ShopifyCredentials,
+  token: () => Promise<string>,
+  order: Pick<OrderRow, "shopify_order_id" | "steadfast_tracking_code">,
+  status: OrderStatus,
+  why: string,
+) {
+  if (status === "complete") {
+    await markFulfilledAndDelivered(creds, await token(), order.shopify_order_id, {
+      number: order.steadfast_tracking_code,
+    })
+  } else if (status === "cancelled") {
+    await cancelOrder(creds, await token(), order.shopify_order_id, `Cancelled by DakghorOS: ${why}`)
+  }
+}
 
-  // The very first sync checks every open order (to catch up old ones), later syncs only Processing orders.
-  const firstSync = !ctx.business.steadfast_initial_sync_at
-  const statuses: OrderStatus[] = firstSync ? ["pending", "hold", "processing"] : ["processing"]
-
+async function loadOrders(ctx: SessionContext, status: OrderStatus): Promise<OrderRow[]> {
   const orders: OrderRow[] = []
   for (let from = 0; ; from += 1000) {
     const { data, error } = await ctx.supabase
       .from("orders")
       .select("*")
       .eq("business_id", ctx.business.id)
-      .in("order_status", statuses)
+      .eq("order_status", status)
+      // Least recently checked first, so a capped run still gets round to every order over a few runs.
+      .order("steadfast_checked_at", { ascending: true, nullsFirst: true })
       .order("shopify_created_at", { ascending: true })
       .range(from, from + 999)
-    if (error) return fail(errorMessage(error))
+    if (error) throw error
     orders.push(...data)
     if (data.length < 1000) break
   }
-  if (!orders.length) return { ok: true, message: firstSync ? "No orders to check yet." : "No Processing orders to check." }
+  return orders
+}
 
-  // Prove the keys work once, so a 401 on a single parcel below can't be mistaken for wrong keys.
+export async function syncOrderStatusAction(): Promise<ActionResult> {
+  const ctx = await requireBusiness()
+  const [sfCreds, shopCreds] = await Promise.all([getSteadfastCredentials(ctx), getShopifyCredentials(ctx)])
+  if (!sfCreds) return fail("Connect Steadfast in Settings first.")
+  if (!shopCreds) return fail("Connect Shopify in Settings first.")
+  const token = shopifySession(shopCreds)
+
+  let processing: OrderRow[]
+  let pending: OrderRow[]
   try {
-    await getBalance(creds)
+    ;[processing, pending] = await Promise.all([loadOrders(ctx, "processing"), loadOrders(ctx, "pending")])
+  } catch (e) {
+    return fail(errorMessage(e))
+  }
+  if (!processing.length && !pending.length) return { ok: true, message: "No Pending or Processing orders to check." }
+
+  // Prove the keys work once, so a 401 on a single order below can't be mistaken for wrong keys.
+  try {
+    await getBalance(sfCreds)
   } catch (e) {
     return fail(`Sync stopped: ${errorMessage(e)}`)
   }
 
-  const counts = { complete: 0, cancelled: 0, processing: 0, notFound: 0 }
+  const since = Date.now() - REJECTION_WINDOW_MS
+  const rejections = (ctx.business.steadfast_rejections ?? []).filter((t) => new Date(t).getTime() > since)
+  const budget = Math.min(MAX_REJECTIONS_PER_RUN, MAX_REJECTIONS_IN_WINDOW - rejections.length)
+
+  const counts = { complete: 0, cancelled: 0, processing: 0, notFound: 0, unchecked: 0 }
   const problems: string[] = []
   let stopped: string | null = null
-  let rejected = 0
-  let limitReached = false
-  let next = 0
+  let rejectedThisRun = 0
 
-  async function worker() {
-    while (!stopped && !limitReached && next < orders.length) {
-      const order = orders[next++]
-      try {
-        const lookup = await getDeliveryStatus(
-          creds!,
-          order.steadfast_consignment_id
-            ? { consignmentId: order.steadfast_consignment_id }
-            : { invoice: order.order_number },
-        )
-        if (!lookup.found) {
-          counts.notFound++
-          if (lookup.rejected && ++rejected >= MAX_REJECTED_LOOKUPS) limitReached = true
-          continue
+  async function check(order: OrderRow) {
+    if (stopped) return void counts.unchecked++
+    const byInvoice = !order.steadfast_consignment_id
+    // Invoice lookups are the ones that can come back 401; never start one we can't afford.
+    if (byInvoice && rejectedThisRun >= budget) return void counts.unchecked++
+    const now = new Date().toISOString()
+    try {
+      const lookup = await getDeliveryStatus(
+        sfCreds!,
+        byInvoice ? { invoice: order.order_number } : { consignmentId: order.steadfast_consignment_id! },
+      )
+      if (!lookup.found) {
+        counts.notFound++
+        if (lookup.rejected) {
+          rejectedThisRun++
+          rejections.push(now)
         }
-        const newStatus = orderStatusFromSteadfast(lookup.deliveryStatus)
-        counts[newStatus as "complete" | "cancelled" | "processing"]++
-        const { error } = await ctx.supabase
-          .from("orders")
-          .update({
-            order_status: newStatus,
-            steadfast_status: lookup.deliveryStatus,
-            steadfast_checked_at: new Date().toISOString(),
-          })
-          .eq("id", order.id)
-        if (error) problems.push(`${order.order_number}: ${error.message}`)
-      } catch (e) {
-        if (e instanceof SteadfastAuthError) stopped = e.message
-        else problems.push(`${order.order_number}: ${errorMessage(e)}`)
+        await ctx.supabase.from("orders").update({ steadfast_checked_at: now }).eq("id", order.id)
+        return
       }
+      const status = orderStatusFromSteadfast(lookup.deliveryStatus)
+      const info = { steadfast_status: lookup.deliveryStatus, steadfast_checked_at: now }
+      if (status === "complete" || status === "cancelled") {
+        try {
+          await pushToShopify(shopCreds!, token, order, status, `Steadfast says ${lookup.deliveryStatus.replaceAll("_", " ")}`)
+        } catch (e) {
+          problems.push(`${order.order_number}: Steadfast says ${lookup.deliveryStatus.replaceAll("_", " ")}, but Shopify: ${errorMessage(e)} Left as ${orderLabel(order.order_status)}.`)
+          await ctx.supabase.from("orders").update(info).eq("id", order.id)
+          return
+        }
+      }
+      counts[status as "complete" | "cancelled" | "processing"]++
+      const { error } = await ctx.supabase
+        .from("orders")
+        .update({ ...info, order_status: status })
+        .eq("id", order.id)
+      if (error) problems.push(`${order.order_number}: ${error.message}`)
+    } catch (e) {
+      if (e instanceof SteadfastAuthError) stopped = e.message
+      else problems.push(`${order.order_number}: ${errorMessage(e)}`)
     }
   }
-  await Promise.all(Array.from({ length: Math.min(SYNC_CONCURRENCY, orders.length) }, worker))
 
-  if (firstSync && !stopped) {
-    await ctx.supabase
-      .from("businesses")
-      .update({ steadfast_initial_sync_at: new Date().toISOString() })
-      .eq("id", ctx.business.id)
+  // Orders with a consignment ID can be checked in parallel; invoice lookups go one at a time so the
+  // 401 budget is never overshot.
+  const all = [...processing, ...pending]
+  await eachLimit(
+    all.filter((o) => o.steadfast_consignment_id),
+    SYNC_CONCURRENCY,
+    check,
+  )
+  for (const order of all.filter((o) => !o.steadfast_consignment_id)) await check(order)
+
+  await ctx.supabase
+    .from("businesses")
+    .update({ steadfast_rejections: rejections.filter((t) => new Date(t).getTime() > since) })
+    .eq("id", ctx.business.id)
+
+  // Pick up consignment IDs for parcels booked outside DakghorOS from Steadfast's latest payments.
+  if (!stopped) {
+    try {
+      await saveConsignmentIds(ctx, await getPaidConsignments(sfCreds, 1))
+    } catch {}
   }
 
   refresh()
-  const checked = Math.min(next, orders.length)
+  const checked = all.length - counts.unchecked
   const summary =
-    `Checked ${checked} order${checked === 1 ? "" : "s"}: ` +
-    `${counts.complete} complete, ${counts.cancelled} cancelled, ${counts.processing} still processing` +
-    (counts.notFound ? `, ${counts.notFound} not found in Steadfast` : "") +
+    `Checked ${checked} of ${all.length} order${all.length === 1 ? "" : "s"}: ` +
+    `${counts.complete} complete, ${counts.cancelled} cancelled, ${counts.processing} processing` +
+    (counts.notFound ? `, ${counts.notFound} not in Steadfast yet` : "") +
     "." +
-    (limitReached && checked < orders.length
-      ? ` Stopped early after ${MAX_REJECTED_LOOKUPS} orders Steadfast didn't recognize, so your keys don't get locked out. ${orders.length - checked} left unchecked; run Sync again in 5 minutes.`
+    (counts.unchecked && !stopped
+      ? ` ${counts.unchecked} left for the next run, to keep your Steadfast keys from being locked. Run Sync again in about 5 minutes.`
       : "")
   if (stopped) return fail(`Sync stopped: ${stopped}`, problems)
   return { ok: problems.length === 0, message: summary, details: problems }
@@ -311,15 +454,62 @@ export async function updateStatusesAction(input: {
   if (paymentStatus && isPaymentStatus(paymentStatus)) changes.payment_status = paymentStatus
   if (orderStatus && isOrderStatus(orderStatus)) changes.order_status = orderStatus
 
-  const { data, error } = await ctx.supabase
+  const { data: orders, error } = await ctx.supabase
     .from("orders")
-    .update(changes)
+    .select("id, order_number, order_status, shopify_order_id, steadfast_tracking_code")
     .eq("business_id", ctx.business.id)
     .in("id", ids)
-    .select("id")
   if (error) return fail(errorMessage(error))
 
+  // Complete and Cancelled are mirrored to Shopify first; an order Shopify refuses is left unchanged.
+  const problems: string[] = []
+  const okIds: string[] = []
+  const target = changes.order_status
+  const needsShopify = (o: (typeof orders)[number]) =>
+    (target === "complete" || target === "cancelled") && o.order_status !== target
+  const toPush = orders.filter(needsShopify)
+  okIds.push(...orders.filter((o) => !needsShopify(o)).map((o) => o.id))
+
+  if (toPush.length) {
+    const creds = await getShopifyCredentials(ctx)
+    if (!creds) return fail("Connect Shopify in Settings first: Complete and Cancelled are also updated in Shopify.")
+    const token = shopifySession(creds)
+    await eachLimit(toPush, 4, async (o) => {
+      try {
+        await pushToShopify(creds, token, o, target!, "set by hand in DakghorOS")
+        okIds.push(o.id)
+      } catch (e) {
+        problems.push(`${o.order_number}: Shopify: ${errorMessage(e)} Left unchanged.`)
+      }
+    })
+  }
+
+  let n = 0
+  if (okIds.length) {
+    const { data, error: updateError } = await ctx.supabase
+      .from("orders")
+      .update(changes)
+      .eq("business_id", ctx.business.id)
+      .in("id", okIds)
+      .select("id")
+    if (updateError) return fail(errorMessage(updateError), problems)
+    n = data.length
+  }
+
   refresh()
-  const n = data.length
-  return { ok: true, message: `Updated ${n} order${n === 1 ? "" : "s"}.` }
+  const message = `Updated ${n} order${n === 1 ? "" : "s"}${toPush.length ? " (Shopify too)" : ""}.`
+  return { ok: problems.length === 0 && n > 0, message: n ? message : "Nothing was updated.", details: problems }
+}
+
+// ---------- Printing ----------
+
+export async function markPrintedAction(orderId: string): Promise<void> {
+  if (!z.uuid().safeParse(orderId).success) return
+  const ctx = await requireBusiness()
+  await ctx.supabase
+    .from("orders")
+    .update({ printed_at: new Date().toISOString() })
+    .eq("business_id", ctx.business.id)
+    .eq("id", orderId)
+  refresh()
 }

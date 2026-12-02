@@ -40,10 +40,13 @@ export function normalizeBdPhone(raw: string | null | undefined): string | null 
   return /^01\d{9}$/.test(digits) ? digits : null
 }
 
-/** What the rider collects: the order total, unless it was prepaid with bKash. */
+/** What the rider collects: the order total while it's Unpaid, 0 once it's paid (bKash or COD). */
 export function codAmount(order: Pick<OrderRow, "payment_status" | "total_amount">): number {
-  return order.payment_status === "paid_bkash" ? 0 : Number(order.total_amount)
+  return order.payment_status === "unpaid" ? Number(order.total_amount) : 0
 }
+
+/** The parcel's page in the Steadfast merchant panel. */
+export const steadfastConsignmentUrl = (id: number) => `https://steadfast.com.bd/user/consignment/${id}`
 
 const money = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2))
 
@@ -54,9 +57,12 @@ export function itemsNote(items: OrderItem[]): string {
 
 export const formatTaka = (n: number) => "Tk " + Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 })
 
-/** Steadfast delivery status -> our order status, for orders that are being processed. */
+/**
+ * Steadfast delivery status -> our order status. Delivered -> Complete; Cancelled or Partially Delivered ->
+ * Cancelled. Everything else, including the "..._approval_pending" statuses, waits as Processing.
+ */
 export function orderStatusFromSteadfast(deliveryStatus: string): OrderStatus {
   if (deliveryStatus === "delivered") return "complete"
-  if (deliveryStatus === "cancelled") return "cancelled"
+  if (deliveryStatus === "cancelled" || deliveryStatus === "partial_delivered") return "cancelled"
   return "processing"
 }

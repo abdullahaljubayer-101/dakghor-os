@@ -53,6 +53,7 @@ export type Database = {
           shopify_store_domain: string | null
           steadfast_connected: boolean
           steadfast_initial_sync_at: string | null
+          steadfast_rejections: string[]
           updated_at: string
           website: string | null
         }
@@ -69,6 +70,7 @@ export type Database = {
           shopify_store_domain?: string | null
           steadfast_connected?: boolean
           steadfast_initial_sync_at?: string | null
+          steadfast_rejections?: string[]
           updated_at?: string
           website?: string | null
         }
@@ -85,6 +87,7 @@ export type Database = {
           shopify_store_domain?: string | null
           steadfast_connected?: boolean
           steadfast_initial_sync_at?: string | null
+          steadfast_rejections?: string[]
           updated_at?: string
           website?: string | null
         }
@@ -109,6 +112,7 @@ export type Database = {
           shopify_created_at: string
           shopify_order_id: number
           steadfast_checked_at: string | null
+          printed_at: string | null
           steadfast_consignment_id: number | null
           steadfast_status: string | null
           steadfast_tracking_code: string | null
@@ -133,6 +137,7 @@ export type Database = {
           shopify_created_at: string
           shopify_order_id: number
           steadfast_checked_at?: string | null
+          printed_at?: string | null
           steadfast_consignment_id?: number | null
           steadfast_status?: string | null
           steadfast_tracking_code?: string | null
@@ -157,6 +162,7 @@ export type Database = {
           shopify_created_at?: string
           shopify_order_id?: number
           steadfast_checked_at?: string | null
+          printed_at?: string | null
           steadfast_consignment_id?: number | null
           steadfast_status?: string | null
           steadfast_tracking_code?: string | null

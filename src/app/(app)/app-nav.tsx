@@ -1,11 +1,10 @@
-import { LogOutIcon } from "lucide-react"
 import { Suspense } from "react"
 
-import { Button } from "@/components/ui/button"
 import { requireBusiness } from "@/lib/dal"
 
 import { signOutAction } from "../(auth)/actions"
 import { NavLinks, NavLinksView } from "./nav-links"
+import { SignOutSubmit } from "./sign-out-submit"
 
 export async function BusinessName() {
   const { business } = await requireBusiness()
@@ -23,9 +22,7 @@ export function AppNav({ className }: { className?: string }) {
 export function SignOutButton() {
   return (
     <form action={signOutAction}>
-      <Button type="submit" variant="ghost" size="icon" title="Sign out" aria-label="Sign out">
-        <LogOutIcon />
-      </Button>
+      <SignOutSubmit />
     </form>
   )
 }

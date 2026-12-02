@@ -121,3 +121,46 @@ export async function getDeliveryStatus(
   if (json.status && json.status !== 200) return { found: false }
   return json.delivery_status ? { found: true, deliveryStatus: json.delivery_status } : { found: false }
 }
+
+export interface PaidConsignment {
+  consignmentId: number
+  invoice: string
+  trackingCode: string | null
+}
+
+/**
+ * Consignments Steadfast has paid out, newest payments first. Steadfast has no list of all parcels, but every
+ * payment lists the parcels it covers, which is how we recover IDs for parcels booked outside DakghorOS.
+ * `maxPages` limits how far back to look (10 payments per page).
+ */
+export async function getPaidConsignments(creds: SteadfastCredentials, maxPages = 50): Promise<PaidConsignment[]> {
+  const ids: string[] = []
+  for (let page = 1; page <= maxPages; page++) {
+    const res = await request(creds, `/payments?page=${page}`)
+    if (!res.ok) throw new SteadfastError(`Steadfast answered ${res.status} for the payments list.`)
+    const json = (await res.json()) as { payments?: { payment_id: string }[] }
+    const payments = json.payments ?? []
+    ids.push(...payments.map((p) => p.payment_id))
+    if (payments.length === 0) break
+  }
+
+  const out: PaidConsignment[] = []
+  let next = 0
+  async function worker() {
+    while (next < ids.length) {
+      const id = ids[next++]
+      const res = await request(creds, `/payments/${encodeURIComponent(id)}`)
+      if (!res.ok) continue
+      const json = (await res.json()) as {
+        payment?: { consignments?: { consignment_id: number; invoice: string; tracking_code: string | null }[] }
+      }
+      for (const c of json.payment?.consignments ?? []) {
+        if (c.consignment_id && c.invoice) {
+          out.push({ consignmentId: c.consignment_id, invoice: c.invoice, trackingCode: c.tracking_code ?? null })
+        }
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(5, ids.length) }, worker))
+  return out
+}

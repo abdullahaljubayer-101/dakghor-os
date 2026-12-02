@@ -56,7 +56,6 @@ async function OrdersContent({ searchParams }: { searchParams: PageProps<"/order
       shopifyConnected={business.shopify_connected}
       steadfastConnected={business.steadfast_connected}
       firstFetchDone={Boolean(business.shopify_last_order_created_at)}
-      firstSyncDone={Boolean(business.steadfast_initial_sync_at)}
     />
   )
 }

@@ -1,7 +1,7 @@
 "use client"
 
-import { PackageIcon, SettingsIcon } from "lucide-react"
-import Link from "next/link"
+import { Loader2Icon, PackageIcon, SettingsIcon, type LucideIcon } from "lucide-react"
+import Link, { useLinkStatus } from "next/link"
 import { usePathname } from "next/navigation"
 
 import { cn } from "@/lib/utils"
@@ -33,11 +33,17 @@ export function NavLinksView({ className, pathname }: { className?: string; path
               active && "max-sm:shadow-[inset_0_-2px_0_var(--foreground)] max-sm:rounded-none",
             )}
           >
-            <Icon className="size-4" />
+            <NavIcon icon={Icon} />
             {label}
           </Link>
         )
       })}
     </nav>
   )
+}
+
+/** Swaps the icon for a spinner while that page is loading. */
+function NavIcon({ icon: Icon }: { icon: LucideIcon }) {
+  const { pending } = useLinkStatus()
+  return pending ? <Loader2Icon className="size-4 animate-spin" /> : <Icon className="size-4" />
 }

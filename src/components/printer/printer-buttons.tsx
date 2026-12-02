@@ -2,6 +2,9 @@
 
 import { BluetoothIcon, BluetoothOffIcon, Loader2Icon, PrinterIcon } from "lucide-react"
 
+import { useState, useTransition } from "react"
+
+import { markPrintedAction } from "@/app/(app)/orders/actions"
 import { Button } from "@/components/ui/button"
 import type { OrderRow } from "@/lib/database.types"
 import { codAmount, orderItems } from "@/lib/orders"
@@ -49,31 +52,42 @@ export function invoiceFromOrder(order: OrderRow): InvoiceData {
   }
 }
 
+/** Print is only for Processing orders (sent to Steadfast). Once printed it reads "Reprint". */
 export function PrintButton({
   order,
   company,
   size = "sm",
-  label = "Print",
+  suffix = "",
 }: {
   order: OrderRow
   company: InvoiceCompany
   size?: "sm" | "default"
-  label?: string
+  /** e.g. " invoice" -> "Print invoice" / "Reprint invoice". */
+  suffix?: string
 }) {
   const { print, printingId } = usePrinter()
+  const [printedHere, setPrintedHere] = useState(false)
+  const [, startTransition] = useTransition()
   const busy = printingId === order.id
+  const canPrint = order.order_status === "processing"
+  const printed = printedHere || Boolean(order.printed_at)
   return (
     <Button
       variant="outline"
       size={size}
-      disabled={busy}
-      onClick={(e) => {
+      disabled={busy || !canPrint}
+      title={canPrint ? undefined : "Only Processing orders can be printed. Send the order to Steadfast first."}
+      onClick={async (e) => {
         e.stopPropagation()
-        void print(order.id, invoiceFromOrder(order), company)
+        const ok = await print(order.id, invoiceFromOrder(order), company)
+        if (ok) {
+          setPrintedHere(true)
+          startTransition(() => markPrintedAction(order.id))
+        }
       }}
     >
       {busy ? <Loader2Icon className="animate-spin" /> : <PrinterIcon />}
-      {label}
+      {busy ? "Printing…" : (printed ? "Reprint" : "Print") + suffix}
     </Button>
   )
 }

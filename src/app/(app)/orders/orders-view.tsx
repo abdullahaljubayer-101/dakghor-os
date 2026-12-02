@@ -32,11 +32,11 @@ import {
 import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import type { OrderRow, OrderStatus } from "@/lib/database.types"
-import { ORDER_STATUSES, PAYMENT_STATUSES } from "@/lib/orders"
+import { ORDER_STATUSES, PAYMENT_STATUSES, steadfastConsignmentUrl } from "@/lib/orders"
 import type { InvoiceCompany } from "@/lib/printer/render"
 import { cn } from "@/lib/utils"
 
-import { fetchOrdersAction, sendToSteadfastAction, syncSteadfastAction, updateStatusesAction } from "./actions"
+import { fetchOrdersAction, sendToSteadfastAction, syncOrderStatusAction, updateStatusesAction } from "./actions"
 
 type Busy = "fetch" | "sync" | "send" | "update" | null
 
@@ -51,7 +51,6 @@ export function OrdersView({
   shopifyConnected,
   steadfastConnected,
   firstFetchDone,
-  firstSyncDone,
 }: {
   orders: OrderRow[]
   total: number
@@ -63,7 +62,6 @@ export function OrdersView({
   shopifyConnected: boolean
   steadfastConnected: boolean
   firstFetchDone: boolean
-  firstSyncDone: boolean
 }) {
   const router = useRouter()
   const pathname = usePathname()
@@ -73,6 +71,9 @@ export function OrdersView({
   const [busy, setBusy] = useState<Busy>(null)
   const [confirmSend, setConfirmSend] = useState(false)
   const [, startTransition] = useTransition()
+  // Page, filter and search changes: show which control is loading and dim the list until the data arrives.
+  const [navPending, startNav] = useTransition()
+  const [navTarget, setNavTarget] = useState<string | null>(null)
 
   // Only keep selections that are still on screen.
   const visibleIds = useMemo(() => new Set(orders.map((o) => o.id)), [orders])
@@ -103,7 +104,7 @@ export function OrdersView({
     })
   }
 
-  function navigate(params: { q?: string; status?: string | null; page?: number }) {
+  function navigate(target: string, params: { q?: string; status?: string | null; page?: number }) {
     const sp = new URLSearchParams()
     const nextQ = params.q ?? q
     const nextStatus = params.status === undefined ? status : params.status
@@ -111,14 +112,24 @@ export function OrdersView({
     if (nextStatus) sp.set("status", nextStatus)
     if (params.page && params.page > 1) sp.set("page", String(params.page))
     setSelected(new Set())
-    router.push(sp.size ? `${pathname}?${sp}` : pathname)
+    setNavTarget(target)
+    startNav(() => router.push(sp.size ? `${pathname}?${sp}` : pathname))
   }
+  const loadingNav = (target: string) => navPending && navTarget === target
 
   const pages = Math.max(1, Math.ceil(total / pageSize))
   const hasSelection = selectedIds.length > 0
 
   return (
     <div className="grid gap-4">
+      {/* Thin progress bar while a page, filter or search is loading */}
+      <div
+        aria-hidden
+        className={cn(
+          "pointer-events-none fixed inset-x-0 top-0 z-50 h-0.5 origin-left bg-foreground transition-opacity",
+          navPending ? "animate-[loading-bar_1.2s_ease-in-out_infinite] opacity-100" : "opacity-0",
+        )}
+      />
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
@@ -139,24 +150,35 @@ export function OrdersView({
           </Button>
           <Button
             variant="outline"
-            onClick={() => run("sync", syncSteadfastAction)}
-            disabled={busy !== null || !steadfastConnected}
+            onClick={() => run("sync", syncOrderStatusAction)}
+            disabled={busy !== null || !steadfastConnected || !shopifyConnected}
             title={
-              steadfastConnected
-                ? firstSyncDone
-                  ? "Checks every Processing order in Steadfast"
-                  : "First sync: checks every open order in Steadfast"
-                : "Connect Steadfast in Settings first"
+              steadfastConnected && shopifyConnected
+                ? "Checks Pending and Processing orders in Steadfast, then updates DakghorOS and Shopify"
+                : "Connect Shopify and Steadfast in Settings first"
             }
           >
             {busy === "sync" ? <Loader2Icon className="animate-spin" /> : <RefreshCwIcon />}
-            <span className="truncate">{busy === "sync" ? "Syncing…" : "Sync Status from Steadfast"}</span>
+            <span className="truncate">{busy === "sync" ? "Syncing…" : "Sync Order Status"}</span>
           </Button>
           <div className="col-span-2 sm:col-span-1 [&>button]:w-full">
             <ConnectPrinterButton />
           </div>
         </div>
       </div>
+
+      {(busy === "fetch" || busy === "sync" || busy === "send") && (
+        <p className="flex items-center gap-2 rounded-lg border bg-muted/40 px-4 py-3 text-sm text-muted-foreground" role="status">
+          <Loader2Icon className="size-4 shrink-0 animate-spin" />
+          {busy === "fetch"
+            ? firstFetchDone
+              ? "Fetching new orders from Shopify…"
+              : "Fetching all your orders from Shopify. This can take a minute or two, keep this page open."
+            : busy === "sync"
+              ? "Checking orders in Steadfast and updating Shopify. This can take a minute, keep this page open."
+              : "Booking parcels in Steadfast…"}
+        </p>
+      )}
 
       {(!shopifyConnected || !steadfastConnected) && (
         <p className="rounded-lg border border-dashed px-4 py-3 text-sm text-muted-foreground">
@@ -179,10 +201,14 @@ export function OrdersView({
           className="relative w-full sm:max-w-xs"
           onSubmit={(e) => {
             e.preventDefault()
-            navigate({ q: String(new FormData(e.currentTarget).get("q") ?? "").trim(), page: 1 })
+            navigate("search", { q: String(new FormData(e.currentTarget).get("q") ?? "").trim(), page: 1 })
           }}
         >
-          <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          {loadingNav("search") ? (
+            <Loader2Icon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />
+          ) : (
+            <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          )}
           <Input
             key={q}
             name="q"
@@ -197,12 +223,13 @@ export function OrdersView({
             <button
               key={s.label}
               type="button"
-              onClick={() => navigate({ status: s.value, page: 1 })}
+              onClick={() => navigate(`status-${s.label}`, { status: s.value, page: 1 })}
               className={cn(
-                "shrink-0 rounded-full border px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground",
+                "flex shrink-0 items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground",
                 status === s.value && "border-foreground bg-foreground text-background hover:text-background",
               )}
             >
+              {loadingNav(`status-${s.label}`) && <Loader2Icon className="size-3 animate-spin" />}
               {s.label}
             </button>
           ))}
@@ -257,7 +284,10 @@ export function OrdersView({
       </div>
 
       {/* Desktop table */}
-      <div className="hidden overflow-hidden rounded-lg border md:block">
+      <div
+        aria-busy={navPending}
+        className={cn("hidden overflow-hidden rounded-lg border transition-opacity md:block", navPending && "opacity-50")}
+      >
         <Table>
           <TableHeader>
             <TableRow className="bg-muted/40 hover:bg-muted/40">
@@ -270,6 +300,7 @@ export function OrdersView({
                 />
               </TableHead>
               <TableHead>Order ID</TableHead>
+              <TableHead>Consignment ID</TableHead>
               <TableHead>Full Name</TableHead>
               <TableHead>Phone Number</TableHead>
               <TableHead>Payment Status</TableHead>
@@ -287,13 +318,16 @@ export function OrdersView({
                     onCheckedChange={(on) => toggle(order.id, on)}
                   />
                 </TableCell>
-                <TableCell className="font-medium">
+                <TableCell className={cn("font-medium", struck(order))}>
                   <Link href={`/orders/${order.id}`} className="underline-offset-4 hover:underline">
                     {order.order_number}
                   </Link>
                 </TableCell>
-                <TableCell className="max-w-56 truncate">{order.customer_name || "-"}</TableCell>
-                <TableCell className="font-mono text-[13px]">{order.phone || "-"}</TableCell>
+                <TableCell className={struck(order)}>
+                  <ConsignmentLink id={order.steadfast_consignment_id} />
+                </TableCell>
+                <TableCell className={cn("max-w-56 truncate", struck(order))}>{order.customer_name || "-"}</TableCell>
+                <TableCell className={cn("font-mono text-[13px]", struck(order))}>{order.phone || "-"}</TableCell>
                 <TableCell>
                   <PaymentStatusBadge status={order.payment_status} />
                 </TableCell>
@@ -311,7 +345,7 @@ export function OrdersView({
       </div>
 
       {/* Mobile cards */}
-      <div className="grid gap-2 md:hidden">
+      <div aria-busy={navPending} className={cn("grid gap-2 transition-opacity md:hidden", navPending && "opacity-50")}>
         {orders.length > 0 && (
           <label className="flex items-center gap-2 px-1 text-sm text-muted-foreground">
             <Checkbox
@@ -335,13 +369,18 @@ export function OrdersView({
             />
             <div className="grid min-w-0 flex-1 gap-1.5">
               <div className="flex items-center justify-between gap-2">
-                <Link href={`/orders/${order.id}`} className="font-semibold underline-offset-4 hover:underline">
-                  {order.order_number}
-                </Link>
+                <div className={cn("flex min-w-0 items-baseline gap-2", struck(order))}>
+                  <Link href={`/orders/${order.id}`} className="font-semibold underline-offset-4 hover:underline">
+                    {order.order_number}
+                  </Link>
+                  <span className="truncate text-xs text-muted-foreground">
+                    <ConsignmentLink id={order.steadfast_consignment_id} />
+                  </span>
+                </div>
                 <PrintButton order={order} company={company} />
               </div>
-              <p className="truncate text-sm">{order.customer_name || "-"}</p>
-              <a href={`tel:${order.phone}`} className="w-fit font-mono text-[13px] text-muted-foreground">
+              <p className={cn("truncate text-sm", struck(order))}>{order.customer_name || "-"}</p>
+              <a href={`tel:${order.phone}`} className={cn("w-fit font-mono text-[13px] text-muted-foreground", struck(order))}>
                 {order.phone || "-"}
               </a>
               <div className="flex flex-wrap gap-1.5">
@@ -365,13 +404,23 @@ export function OrdersView({
             Page {page} of {pages}
           </p>
           <div className="flex gap-2">
-            <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => navigate({ page: page - 1 })}>
-              <ChevronLeftIcon />
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page <= 1 || navPending}
+              onClick={() => navigate("prev", { page: page - 1 })}
+            >
+              {loadingNav("prev") ? <Loader2Icon className="animate-spin" /> : <ChevronLeftIcon />}
               Previous
             </Button>
-            <Button variant="outline" size="sm" disabled={page >= pages} onClick={() => navigate({ page: page + 1 })}>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page >= pages || navPending}
+              onClick={() => navigate("next", { page: page + 1 })}
+            >
               Next
-              <ChevronRightIcon />
+              {loadingNav("next") ? <Loader2Icon className="animate-spin" /> : <ChevronRightIcon />}
             </Button>
           </div>
         </div>
@@ -386,7 +435,7 @@ export function OrdersView({
             </DialogTitle>
             <DialogDescription>
               This books real parcels. Only Pending or Hold orders that were never sent go through, and they become
-              Processing. COD is the order total, or 0 for Paid (bKash).
+              Processing. COD is the order total, or 0 if the order is already paid.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -408,6 +457,24 @@ export function OrdersView({
         </DialogContent>
       </Dialog>
     </div>
+  )
+}
+
+/** Cancelled orders are struck through, like in Shopify. */
+const struck = (order: OrderRow) => (order.order_status === "cancelled" ? "text-muted-foreground line-through" : undefined)
+
+function ConsignmentLink({ id }: { id: number | null }) {
+  if (!id) return <span className="text-muted-foreground">-</span>
+  return (
+    <a
+      href={steadfastConsignmentUrl(id)}
+      target="_blank"
+      rel="noreferrer"
+      className="font-mono text-[13px] underline-offset-4 hover:underline"
+      title="Open in Steadfast"
+    >
+      {id}
+    </a>
   )
 }
 

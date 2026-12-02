@@ -55,7 +55,7 @@ export function OrderControls({
         </Button>
         <div className="grid grid-cols-2 gap-2 border-t pt-3 [&_button]:w-full">
           <ConnectPrinterButton />
-          <PrintButton order={order} company={company} size="default" label="Print invoice" />
+          <PrintButton order={order} company={company} size="default" suffix=" invoice" />
         </div>
       </CardContent>
     </Card>
