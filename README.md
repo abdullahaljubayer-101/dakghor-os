@@ -6,7 +6,7 @@ I run an online shop, and every day I was copying orders from Shopify into Stead
 
 - 🛍️ **Fetch Orders** pulls orders from Shopify. The first time it brings in everything, after that only new orders. Fulfilled orders come in as Complete, paid ones as Paid (COD) or Paid (bKash).
 - 🚚 **Send** books the selected orders as Steadfast parcels in one go (COD is the order total, or 0 when it's already paid).
-- 🔄 **Sync Order Status** checks Pending and Processing orders in Steadfast. Delivered ones become Complete and get fulfilled + delivered in Shopify, cancelled or partly delivered ones get cancelled in both.
+- 🔄 **Sync Order Status** checks Pending and Processing orders in Steadfast. Delivered ones become Complete and get fulfilled + delivered in Shopify, cancelled, partly delivered or deleted ones get cancelled in both.
 - 🖨️ **Print** sends a 50 x 80 mm invoice sticker straight to a Bluetooth thermal printer from Chrome (for Processing orders, then it says Reprint).
 - 🔗 Every order shows its Steadfast consignment ID, one click opens it in Steadfast.
 - ✅ Bulk update payment status (Unpaid, Paid (bKash), Paid (COD)) and order status (Pending, Hold, Processing, Complete, Cancelled). Setting Complete or Cancelled updates Shopify too.

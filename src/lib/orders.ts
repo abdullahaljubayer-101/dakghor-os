@@ -58,11 +58,12 @@ export function itemsNote(items: OrderItem[]): string {
 export const formatTaka = (n: number) => "Tk " + Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 })
 
 /**
- * Steadfast delivery status -> our order status. Delivered -> Complete; Cancelled or Partially Delivered ->
- * Cancelled. Everything else, including the "..._approval_pending" statuses, waits as Processing.
+ * Steadfast delivery status -> our order status. Delivered -> Complete; Cancelled, Partially Delivered or Unknown
+ * -> Cancelled ("unknown" is what Steadfast reports for a parcel cancelled before approval: it gets deleted).
+ * Everything else, including the "..._approval_pending" statuses, waits as Processing.
  */
 export function orderStatusFromSteadfast(deliveryStatus: string): OrderStatus {
   if (deliveryStatus === "delivered") return "complete"
-  if (deliveryStatus === "cancelled" || deliveryStatus === "partial_delivered") return "cancelled"
+  if (["cancelled", "partial_delivered", "unknown"].includes(deliveryStatus)) return "cancelled"
   return "processing"
 }
