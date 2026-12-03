@@ -41,6 +41,17 @@ import { fetchOrdersAction, sendToSteadfastAction, syncOrderStatusAction, update
 
 type Busy = "fetch" | "sync" | "send" | "update" | null
 
+/** Info toast shown while a long action runs. */
+const NOTICES: Partial<Record<Exclude<Busy, null> | "fetchAll", { title: string; description: string }>> = {
+  fetch: { title: "Fetching new orders", description: "Getting new orders from Shopify." },
+  fetchAll: {
+    title: "Fetching all your orders",
+    description: "This can take a few minutes. Do not close the tab.",
+  },
+  sync: { title: "Syncing order status", description: "This can take a few minutes. Do not close the tab." },
+  send: { title: "Sending to Steadfast", description: "Booking parcels in Steadfast. Do not close the tab." },
+}
+
 export function OrdersView({
   orders,
   total,
@@ -92,6 +103,10 @@ export function OrdersView({
 
   function run(kind: Exclude<Busy, null>, fn: () => Promise<Parameters<typeof showResult>[0]>, after?: () => void) {
     setBusy(kind)
+    const notice = NOTICES[kind === "fetch" && !firstFetchDone ? "fetchAll" : kind]
+    const noticeId = notice
+      ? toast.info(notice.title, { description: notice.description, duration: Infinity, closeButton: false })
+      : undefined
     startTransition(async () => {
       try {
         const result = await fn()
@@ -100,6 +115,7 @@ export function OrdersView({
       } catch {
         showResult({ ok: false, message: "Something went wrong. Please try again." })
       } finally {
+        if (noticeId !== undefined) toast.dismiss(noticeId)
         setBusy(null)
       }
     })
@@ -151,18 +167,7 @@ export function OrdersView({
           </Button>
           <Button
             variant="outline"
-            onClick={() =>
-              run("sync", async () => {
-                const id = toast.loading("Syncing order status", {
-                  description: "This can take a few minutes. Do not close the tab.",
-                })
-                try {
-                  return await syncOrderStatusAction()
-                } finally {
-                  toast.dismiss(id)
-                }
-              })
-            }
+            onClick={() => run("sync", syncOrderStatusAction)}
             disabled={busy !== null || !steadfastConnected || !shopifyConnected}
             title={
               steadfastConnected && shopifyConnected
@@ -178,13 +183,6 @@ export function OrdersView({
           </div>
         </div>
       </div>
-
-      {busy === "send" && (
-        <p className="flex items-center gap-2 rounded-lg border bg-muted/40 px-4 py-3 text-sm text-muted-foreground" role="status">
-          <Loader2Icon className="size-4 shrink-0 animate-spin" />
-          Booking parcels in Steadfast…
-        </p>
-      )}
 
       {(!shopifyConnected || !steadfastConnected) && (
         <p className="rounded-lg border border-dashed px-4 py-3 text-sm text-muted-foreground">
