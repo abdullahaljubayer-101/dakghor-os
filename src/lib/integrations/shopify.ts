@@ -192,8 +192,18 @@ export interface FetchedOrder {
  * gateway recorded). Anything other than Paid (pending, refunded, voided...) -> Unpaid.
  */
 function paymentStatusFromShopify(n: ShopifyOrderNode): PaymentStatus {
+  const refundish = refundStatus(n.displayFinancialStatus)
+  if (refundish) return refundish
   if (n.displayFinancialStatus !== "PAID") return "unpaid"
   return n.paymentGatewayNames.some((g) => /bkash/i.test(g)) ? "paid_bkash" : "paid_cod"
+}
+
+/** Shopify's Voided / Refunded / Partially refunded, or null for anything else. */
+export function refundStatus(financial: string | null): PaymentStatus | null {
+  if (financial === "VOIDED") return "voided"
+  if (financial === "REFUNDED") return "refunded"
+  if (financial === "PARTIALLY_REFUNDED") return "partially_refunded"
+  return null
 }
 
 const deliveryCharge = (n: ShopifyOrderNode) => Number(n.shippingLine?.discountedPriceSet.shopMoney.amount ?? 0)
@@ -375,9 +385,9 @@ export async function cancelOrder(
   token: string,
   shopifyOrderId: number,
   staffNote: string,
-): Promise<void> {
+): Promise<PaymentStatus | null> {
   const state = await orderState(creds, token, shopifyOrderId)
-  if (state.cancelledAt) return
+  if (state.cancelledAt) return refundStatus(state.displayFinancialStatus)
   const data = await graphql<{
     orderCancel: { job: { id: string; done: boolean } | null; orderCancelUserErrors: { message: string }[] }
   }>(
@@ -402,10 +412,11 @@ export async function cancelOrder(
   )
   userErrors(data.orderCancel.orderCancelUserErrors)
 
-  // Cancelling runs as a background job in Shopify. Wait briefly so we only report success once it's done.
+  // Cancelling runs as a background job in Shopify. Wait briefly so we only report success once it's done,
+  // and hand back the payment status it ends on (Voided when nothing was paid, Refunded when it was).
   for (let i = 0; i < 10; i++) {
     const after = await orderState(creds, token, shopifyOrderId)
-    if (after.cancelledAt) return
+    if (after.cancelledAt) return refundStatus(after.displayFinancialStatus)
     await new Promise((r) => setTimeout(r, 1000))
   }
   throw new ShopifyError("Shopify accepted the cancellation but hasn't finished it yet. Check the order in Shopify.")

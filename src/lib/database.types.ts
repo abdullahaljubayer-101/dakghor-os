@@ -193,7 +193,7 @@ export type Database = {
     Functions: { [_ in never]: never }
     Enums: {
       order_status: "pending" | "hold" | "processing" | "complete" | "cancelled"
-      payment_status: "unpaid" | "paid_bkash" | "paid_cod"
+      payment_status: "unpaid" | "paid_bkash" | "paid_cod" | "voided" | "refunded" | "partially_refunded"
     }
     CompositeTypes: { [_ in never]: never }
   }

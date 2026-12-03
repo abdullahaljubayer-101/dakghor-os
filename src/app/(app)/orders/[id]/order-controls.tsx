@@ -9,7 +9,7 @@ import { NO_CHANGE, StatusSelect } from "@/components/status-select"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import type { OrderRow } from "@/lib/database.types"
-import { ORDER_STATUSES, PAYMENT_STATUSES } from "@/lib/orders"
+import { ORDER_STATUSES, SETTABLE_PAYMENT_STATUSES } from "@/lib/orders"
 import type { InvoiceCompany } from "@/lib/printer/render"
 
 import { updateStatusesAction } from "../actions"
@@ -47,7 +47,7 @@ export function OrderControls({
         <CardTitle>Update status</CardTitle>
       </CardHeader>
       <CardContent className="grid gap-3">
-        <StatusSelect label="Payment" options={PAYMENT_STATUSES} value={payment} onChange={setPayment} className="sm:w-full" />
+        <StatusSelect label="Payment" options={SETTABLE_PAYMENT_STATUSES} value={payment} onChange={setPayment} className="sm:w-full" />
         <StatusSelect label="Order" options={ORDER_STATUSES} value={orderStatus} onChange={setOrderStatus} className="sm:w-full" />
         <Button onClick={update} disabled={pending || (payment === NO_CHANGE && orderStatus === NO_CHANGE)}>
           {pending && <Loader2Icon className="animate-spin" />}

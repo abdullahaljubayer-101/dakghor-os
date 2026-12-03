@@ -4,7 +4,15 @@ export const PAYMENT_STATUSES: { value: PaymentStatus; label: string }[] = [
   { value: "unpaid", label: "Unpaid" },
   { value: "paid_bkash", label: "Paid (bKash)" },
   { value: "paid_cod", label: "Paid (COD)" },
+  { value: "voided", label: "Voided" },
+  { value: "refunded", label: "Refunded" },
+  { value: "partially_refunded", label: "Partially refunded" },
 ]
+
+/** What you can pick by hand. Voided / Refunded cancel the order; Partially refunded only comes from Shopify. */
+export const SETTABLE_PAYMENT_STATUSES = PAYMENT_STATUSES.filter((s) => s.value !== "partially_refunded")
+
+export const isPaid = (v: PaymentStatus) => v === "paid_bkash" || v === "paid_cod"
 
 export const ORDER_STATUSES: { value: OrderStatus; label: string }[] = [
   { value: "pending", label: "Pending" },

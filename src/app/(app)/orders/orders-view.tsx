@@ -32,8 +32,8 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import type { OrderRow, OrderStatus } from "@/lib/database.types"
-import { formatTaka, ORDER_STATUSES, PAYMENT_STATUSES, steadfastConsignmentUrl } from "@/lib/orders"
+import type { OrderRow, OrderStatus, PaymentStatus } from "@/lib/database.types"
+import { formatTaka, ORDER_STATUSES, PAYMENT_STATUSES, SETTABLE_PAYMENT_STATUSES, steadfastConsignmentUrl } from "@/lib/orders"
 import type { InvoiceCompany } from "@/lib/printer/render"
 import { cn } from "@/lib/utils"
 
@@ -59,6 +59,7 @@ export function OrdersView({
   pageSize,
   q,
   status,
+  payment: paymentFilter,
   company,
   shopifyConnected,
   steadfastConnected,
@@ -70,6 +71,7 @@ export function OrdersView({
   pageSize: number
   q: string
   status: OrderStatus | null
+  payment: PaymentStatus | null
   company: InvoiceCompany
   shopifyConnected: boolean
   steadfastConnected: boolean
@@ -121,12 +123,17 @@ export function OrdersView({
     })
   }
 
-  function navigate(target: string, params: { q?: string; status?: string | null; page?: number }) {
+  function navigate(
+    target: string,
+    params: { q?: string; status?: string | null; payment?: string | null; page?: number },
+  ) {
     const sp = new URLSearchParams()
     const nextQ = params.q ?? q
     const nextStatus = params.status === undefined ? status : params.status
+    const nextPayment = params.payment === undefined ? paymentFilter : params.payment
     if (nextQ) sp.set("q", nextQ)
     if (nextStatus) sp.set("status", nextStatus)
+    if (nextPayment) sp.set("payment", nextPayment)
     if (params.page && params.page > 1) sp.set("page", String(params.page))
     setSelected(new Set())
     setNavTarget(target)
@@ -153,7 +160,7 @@ export function OrdersView({
           <h1 className="text-2xl font-semibold tracking-tight">Orders</h1>
           <p className="text-sm text-muted-foreground">
             {total} order{total === 1 ? "" : "s"}
-            {status || q ? " match" : " in total"}
+            {status || paymentFilter || q ? " match" : " in total"}
           </p>
         </div>
         <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
@@ -222,21 +229,21 @@ export function OrdersView({
             type="search"
           />
         </form>
-        <div className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0 sm:pb-0">
-          {[{ value: null, label: "All" }, ...ORDER_STATUSES].map((s) => (
-            <button
-              key={s.label}
-              type="button"
-              onClick={() => navigate(`status-${s.label}`, { status: s.value, page: 1 })}
-              className={cn(
-                "flex shrink-0 items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground",
-                status === s.value && "border-foreground bg-foreground text-background hover:text-background",
-              )}
-            >
-              {loadingNav(`status-${s.label}`) && <Loader2Icon className="size-3 animate-spin" />}
-              {s.label}
-            </button>
-          ))}
+        <div className="grid gap-1.5 sm:justify-items-end">
+          <FilterChips
+            label="Order"
+            options={ORDER_STATUSES}
+            value={status}
+            loading={(v) => loadingNav(`status-${v ?? "all"}`)}
+            onPick={(v) => navigate(`status-${v ?? "all"}`, { status: v, page: 1 })}
+          />
+          <FilterChips
+            label="Payment"
+            options={PAYMENT_STATUSES}
+            value={paymentFilter}
+            loading={(v) => loadingNav(`payment-${v ?? "all"}`)}
+            onPick={(v) => navigate(`payment-${v ?? "all"}`, { payment: v, page: 1 })}
+          />
         </div>
       </div>
 
@@ -254,7 +261,7 @@ export function OrdersView({
             Clear
           </Button>
         </div>
-        <StatusSelect label="Payment" options={PAYMENT_STATUSES} value={payment} onChange={setPayment} />
+        <StatusSelect label="Payment" options={SETTABLE_PAYMENT_STATUSES} value={payment} onChange={setPayment} />
         <StatusSelect label="Order" options={ORDER_STATUSES} value={orderStatus} onChange={setOrderStatus} />
         <div className="grid grid-cols-2 gap-2 sm:flex">
           <Button
@@ -349,7 +356,7 @@ export function OrdersView({
             ))}
           </TableBody>
         </Table>
-        {orders.length === 0 && <EmptyState filtered={Boolean(q || status)} />}
+        {orders.length === 0 && <EmptyState filtered={Boolean(q || status || paymentFilter)} />}
       </div>
 
       {/* Mobile cards */}
@@ -405,7 +412,7 @@ export function OrdersView({
         ))}
         {orders.length === 0 && (
           <div className="rounded-lg border">
-            <EmptyState filtered={Boolean(q || status)} />
+            <EmptyState filtered={Boolean(q || status || paymentFilter)} />
           </div>
         )}
       </div>
@@ -498,6 +505,40 @@ function EmptyState({ filtered }: { filtered: boolean }) {
       <p className="mt-1 text-sm text-muted-foreground">
         {filtered ? "Try a different search or status." : "Click Fetch Orders to bring in your Shopify orders."}
       </p>
+    </div>
+  )
+}
+
+function FilterChips({
+  label,
+  options,
+  value,
+  loading,
+  onPick,
+}: {
+  label: string
+  options: { value: string; label: string }[]
+  value: string | null
+  loading: (value: string | null) => boolean
+  onPick: (value: string | null) => void
+}) {
+  return (
+    <div className="-mx-4 flex items-center gap-1 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0 sm:pb-0">
+      <span className="mr-1 shrink-0 text-xs text-muted-foreground">{label}</span>
+      {[{ value: null, label: "All" }, ...options].map((s) => (
+        <button
+          key={s.label}
+          type="button"
+          onClick={() => onPick(s.value)}
+          className={cn(
+            "flex shrink-0 items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground",
+            value === s.value && "border-foreground bg-foreground text-background hover:text-background",
+          )}
+        >
+          {loading(s.value) && <Loader2Icon className="size-3 animate-spin" />}
+          {s.label}
+        </button>
+      ))}
     </div>
   )
 }

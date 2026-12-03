@@ -3,7 +3,7 @@ import { Suspense } from "react"
 
 import { Skeleton } from "@/components/ui/skeleton"
 import { requireBusiness } from "@/lib/dal"
-import { isOrderStatus } from "@/lib/orders"
+import { isOrderStatus, isPaymentStatus } from "@/lib/orders"
 
 import { OrdersView } from "./orders-view"
 
@@ -25,6 +25,7 @@ async function OrdersContent({ searchParams }: { searchParams: PageProps<"/order
   const params = await searchParams
   const q = typeof params.q === "string" ? params.q.trim().slice(0, 80) : ""
   const status = typeof params.status === "string" && isOrderStatus(params.status) ? params.status : null
+  const payment = typeof params.payment === "string" && isPaymentStatus(params.payment) ? params.payment : null
   const page = Math.max(1, Number(params.page) || 1)
 
   const { supabase, business } = await requireBusiness()
@@ -36,6 +37,7 @@ async function OrdersContent({ searchParams }: { searchParams: PageProps<"/order
     .order("shopify_created_at", { ascending: false })
     .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1)
   if (status) query = query.eq("order_status", status)
+  if (payment) query = query.eq("payment_status", payment)
   if (q) {
     // Strip characters that have meaning in PostgREST filters.
     const term = q.replace(/[,()*%\\]/g, " ").trim()
@@ -52,6 +54,7 @@ async function OrdersContent({ searchParams }: { searchParams: PageProps<"/order
       pageSize={PAGE_SIZE}
       q={q}
       status={status}
+      payment={payment}
       company={{ name: business.name, website: business.website ?? "", footer: business.invoice_footer ?? "" }}
       shopifyConnected={business.shopify_connected}
       steadfastConnected={business.steadfast_connected}
