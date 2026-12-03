@@ -8,7 +8,7 @@ import { SignOutSubmit } from "./sign-out-submit"
 
 export async function BusinessName() {
   const { business } = await requireBusiness()
-  return <span className="truncate text-sm font-semibold">{business.name}</span>
+  return <span className="block truncate text-xs text-muted-foreground">{business.name}</span>
 }
 
 export function AppNav({ className }: { className?: string }) {

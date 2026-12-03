@@ -413,7 +413,7 @@ export async function syncOrderStatusAction(): Promise<ActionResult> {
   // Pick up consignment IDs for parcels booked outside DakghorOS from Steadfast's latest payments.
   if (!stopped) {
     try {
-      await saveConsignmentIds(ctx, await getPaidConsignments(sfCreds, 1))
+      await saveConsignmentIds(ctx, await getPaidConsignments(sfCreds, { newest: 3 }))
     } catch {}
   }
 

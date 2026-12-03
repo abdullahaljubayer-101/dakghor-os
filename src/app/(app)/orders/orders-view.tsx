@@ -13,6 +13,7 @@ import {
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { useMemo, useState, useTransition } from "react"
+import { toast } from "sonner"
 
 import { showResult } from "@/components/action-result"
 import { ConnectPrinterButton, PrintButton } from "@/components/printer/printer-buttons"
@@ -150,7 +151,18 @@ export function OrdersView({
           </Button>
           <Button
             variant="outline"
-            onClick={() => run("sync", syncOrderStatusAction)}
+            onClick={() =>
+              run("sync", async () => {
+                const id = toast.loading("Syncing order status", {
+                  description: "This can take a few minutes. Do not close the tab.",
+                })
+                try {
+                  return await syncOrderStatusAction()
+                } finally {
+                  toast.dismiss(id)
+                }
+              })
+            }
             disabled={busy !== null || !steadfastConnected || !shopifyConnected}
             title={
               steadfastConnected && shopifyConnected
@@ -167,16 +179,10 @@ export function OrdersView({
         </div>
       </div>
 
-      {(busy === "fetch" || busy === "sync" || busy === "send") && (
+      {busy === "send" && (
         <p className="flex items-center gap-2 rounded-lg border bg-muted/40 px-4 py-3 text-sm text-muted-foreground" role="status">
           <Loader2Icon className="size-4 shrink-0 animate-spin" />
-          {busy === "fetch"
-            ? firstFetchDone
-              ? "Fetching new orders from Shopify…"
-              : "Fetching all your orders from Shopify. This can take a minute or two, keep this page open."
-            : busy === "sync"
-              ? "Checking orders in Steadfast and updating Shopify. This can take a minute, keep this page open."
-              : "Booking parcels in Steadfast…"}
+          Booking parcels in Steadfast…
         </p>
       )}
 

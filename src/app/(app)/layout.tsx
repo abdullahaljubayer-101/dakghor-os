@@ -15,9 +15,12 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
               <span className="grid size-7 shrink-0 place-items-center rounded-md bg-foreground text-xs font-semibold text-background">
                 D
               </span>
-              <Suspense fallback={<Skeleton className="h-4 w-28" />}>
-                <BusinessName />
-              </Suspense>
+              <div className="min-w-0 leading-tight">
+                <p className="text-sm font-semibold">DakghorOS</p>
+                <Suspense fallback={<Skeleton className="mt-0.5 h-3 w-24" />}>
+                  <BusinessName />
+                </Suspense>
+              </div>
             </div>
             <AppNav className="hidden sm:flex" />
             <SignOutButton />

@@ -133,16 +133,24 @@ export interface PaidConsignment {
  * payment lists the parcels it covers, which is how we recover IDs for parcels booked outside DakghorOS.
  * `maxPages` limits how far back to look (10 payments per page).
  */
-export async function getPaidConsignments(creds: SteadfastCredentials, maxPages = 50): Promise<PaidConsignment[]> {
-  const ids: string[] = []
-  for (let page = 1; page <= maxPages; page++) {
+/**
+ * Consignments from Steadfast's payout history. Steadfast lists payouts oldest first (10 per page),
+ * so every page is walked; `newest` limits the detail lookups to the latest N payouts.
+ */
+export async function getPaidConsignments(
+  creds: SteadfastCredentials,
+  { newest }: { newest?: number } = {},
+): Promise<PaidConsignment[]> {
+  let ids: string[] = []
+  for (let page = 1; page <= 200; page++) {
     const res = await request(creds, `/payments?page=${page}`)
     if (!res.ok) throw new SteadfastError(`Steadfast answered ${res.status} for the payments list.`)
     const json = (await res.json()) as { payments?: { payment_id: string }[] }
     const payments = json.payments ?? []
-    ids.push(...payments.map((p) => p.payment_id))
     if (payments.length === 0) break
+    ids.push(...payments.map((p) => p.payment_id))
   }
+  if (newest) ids = ids.slice(-newest)
 
   const out: PaidConsignment[] = []
   let next = 0
