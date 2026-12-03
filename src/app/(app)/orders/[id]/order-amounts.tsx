@@ -36,6 +36,10 @@ export function OrderAmounts({ order }: { order: OrderRow }) {
   const total = beforeDiscount - discount
   const cod = codAmount({ payment_status: order.payment_status, total_amount: total })
   const invalid = total < 0
+  // e.g. Tk 770 -> Tk 770 / 750 / 700; leaves out repeats and the undiscounted total itself.
+  const roundOptions = [...new Set(ROUND_STEPS.map((step) => Math.floor(beforeDiscount / step) * step))].filter(
+    (n) => n > 0 && n < beforeDiscount,
+  )
 
   function startEditing() {
     setDelivery(savedDelivery)
@@ -121,22 +125,19 @@ export function OrderAmounts({ order }: { order: OrderRow }) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-muted-foreground">Round total down to</span>
-            {ROUND_STEPS.map((step) => {
-              const rounded = Math.floor(beforeDiscount / step) * step
-              return (
-                <Button
-                  key={step}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={rounded === total}
-                  onClick={() => setDiscountText(String(beforeDiscount - rounded))}
-                >
-                  {formatTaka(rounded)}
-                </Button>
-              )
-            })}
+            {roundOptions.length > 0 && <span className="text-xs text-muted-foreground">Round total down to</span>}
+            {roundOptions.map((rounded) => (
+              <Button
+                key={rounded}
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={rounded === total}
+                onClick={() => setDiscountText(String(beforeDiscount - rounded))}
+              >
+                {formatTaka(rounded)}
+              </Button>
+            ))}
             {discount > 0 && (
               <Button type="button" variant="ghost" size="sm" onClick={() => setDiscountText("0")}>
                 No discount
