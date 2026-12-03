@@ -101,6 +101,8 @@ export type Database = {
           created_at: string
           customer_name: string
           customer_note: string | null
+          delivery_charge: number
+          discount: number
           id: string
           items: Json
           order_number: string
@@ -126,6 +128,8 @@ export type Database = {
           created_at?: string
           customer_name?: string
           customer_note?: string | null
+          delivery_charge?: number
+          discount?: number
           id?: string
           items?: Json
           order_number: string
@@ -151,6 +155,8 @@ export type Database = {
           created_at?: string
           customer_name?: string
           customer_note?: string | null
+          delivery_charge?: number
+          discount?: number
           id?: string
           items?: Json
           order_number?: string

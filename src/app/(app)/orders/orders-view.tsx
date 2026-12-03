@@ -33,7 +33,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import type { OrderRow, OrderStatus } from "@/lib/database.types"
-import { ORDER_STATUSES, PAYMENT_STATUSES, steadfastConsignmentUrl } from "@/lib/orders"
+import { formatTaka, ORDER_STATUSES, PAYMENT_STATUSES, steadfastConsignmentUrl } from "@/lib/orders"
 import type { InvoiceCompany } from "@/lib/printer/render"
 import { cn } from "@/lib/utils"
 
@@ -307,6 +307,7 @@ export function OrdersView({
               <TableHead>Consignment ID</TableHead>
               <TableHead>Full Name</TableHead>
               <TableHead>Phone Number</TableHead>
+              <TableHead className="text-right">Amount</TableHead>
               <TableHead>Payment Status</TableHead>
               <TableHead>Order Status</TableHead>
               <TableHead className="pr-4 text-right">Action</TableHead>
@@ -332,6 +333,9 @@ export function OrdersView({
                 </TableCell>
                 <TableCell className={cn("max-w-56 truncate", struck(order))}>{order.customer_name || "-"}</TableCell>
                 <TableCell className={cn("font-mono text-[13px]", struck(order))}>{order.phone || "-"}</TableCell>
+                <TableCell className={cn("text-right tabular-nums", struck(order))}>
+                  {formatTaka(Number(order.total_amount))}
+                </TableCell>
                 <TableCell>
                   <PaymentStatusBadge status={order.payment_status} />
                 </TableCell>
@@ -384,9 +388,14 @@ export function OrdersView({
                 <PrintButton order={order} company={company} />
               </div>
               <p className={cn("truncate text-sm", struck(order))}>{order.customer_name || "-"}</p>
-              <a href={`tel:${order.phone}`} className={cn("w-fit font-mono text-[13px] text-muted-foreground", struck(order))}>
-                {order.phone || "-"}
-              </a>
+              <div className="flex items-center justify-between gap-2">
+                <a href={`tel:${order.phone}`} className={cn("w-fit font-mono text-[13px] text-muted-foreground", struck(order))}>
+                  {order.phone || "-"}
+                </a>
+                <span className={cn("text-sm font-medium tabular-nums", struck(order))}>
+                  {formatTaka(Number(order.total_amount))}
+                </span>
+              </div>
               <div className="flex flex-wrap gap-1.5">
                 <PaymentStatusBadge status={order.payment_status} />
                 <OrderStatusBadge status={order.order_status} />

@@ -40,6 +40,26 @@ export function normalizeBdPhone(raw: string | null | undefined): string | null 
   return /^01\d{9}$/.test(digits) ? digits : null
 }
 
+export const FREE_DELIVERY = "Free Delivery"
+
+/** Lumpy Bumpy's delivery options, same as in Shopify. Free Delivery is what Shopify gives orders of Tk 1000+. */
+export const DELIVERY_OPTIONS = [
+  { title: "Inside Dhaka", charge: 60 },
+  { title: "Sub Area of Dhaka", charge: 100 },
+  { title: "Outside Dhaka", charge: 120 },
+  { title: FREE_DELIVERY, charge: 0 },
+] as const
+
+/** Items after Shopify's own discounts: the total without delivery and without your discount. */
+export function itemsSubtotal(order: Pick<OrderRow, "total_amount" | "delivery_charge" | "discount">): number {
+  return Number(order.total_amount) - Number(order.delivery_charge) + Number(order.discount)
+}
+
+/** Delivery and discount can only change before the parcel is booked: Steadfast can't change COD afterwards. */
+export function pricingEditable(order: Pick<OrderRow, "order_status" | "sent_to_steadfast_at">): boolean {
+  return !order.sent_to_steadfast_at && (order.order_status === "pending" || order.order_status === "hold")
+}
+
 /** What the rider collects: the order total while it's Unpaid, 0 once it's paid (bKash or COD). */
 export function codAmount(order: Pick<OrderRow, "payment_status" | "total_amount">): number {
   return order.payment_status === "unpaid" ? Number(order.total_amount) : 0

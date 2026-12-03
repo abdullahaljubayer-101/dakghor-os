@@ -9,6 +9,7 @@ I run an online shop, and every day I was copying orders from Shopify into Stead
 - 🔄 **Sync Order Status** checks Pending and Processing orders in Steadfast. Delivered ones become Complete and get fulfilled + delivered in Shopify, cancelled, partly delivered or deleted ones get cancelled in both.
 - 🖨️ **Print** sends a 50 x 80 mm invoice sticker straight to a Bluetooth thermal printer from Chrome (for Processing orders, then it says Reprint).
 - 🔗 Every order shows its Steadfast consignment ID, one click opens it in Steadfast.
+- 💸 Delivery charge comes in from Shopify (Inside Dhaka, Sub Area of Dhaka, Outside Dhaka or Free Delivery). Before sending, you can switch the delivery option or give a discount, by amount or by typing the new total, and the new total is what Steadfast collects.
 - ✅ Bulk update payment status (Unpaid, Paid (bKash), Paid (COD)) and order status (Pending, Hold, Processing, Complete, Cancelled). Setting Complete or Cancelled updates Shopify too.
 - ⚙️ Settings for business info, owner info, password, and the Shopify and Steadfast API keys.
 - 📱 Works on phones too.

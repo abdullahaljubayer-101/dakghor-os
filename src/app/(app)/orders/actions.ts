@@ -30,13 +30,17 @@ import {
 } from "@/lib/integrations/steadfast"
 import {
   codAmount,
+  DELIVERY_OPTIONS,
+  formatTaka,
   isOrderStatus,
   isPaymentStatus,
   itemsNote,
+  itemsSubtotal,
   normalizeBdPhone,
   orderItems,
   orderLabel,
   orderStatusFromSteadfast,
+  pricingEditable,
 } from "@/lib/orders"
 
 export interface ActionResult {
@@ -129,6 +133,7 @@ export async function fetchOrdersAction(): Promise<ActionResult> {
         address: o.address,
         city: o.city,
         shipping_title: o.shippingTitle,
+        delivery_charge: o.deliveryCharge,
         customer_note: o.customerNote,
         total_amount: o.total,
         items: o.items as unknown as OrderRow["items"],
@@ -512,4 +517,53 @@ export async function markPrintedAction(orderId: string): Promise<void> {
     .eq("business_id", ctx.business.id)
     .eq("id", orderId)
   refresh()
+}
+
+// ---------- Delivery charge and discount ----------
+
+const pricingSchema = z.object({
+  id: z.uuid(),
+  delivery: z.string().refine((v) => DELIVERY_OPTIONS.some((o) => o.title === v), "Pick a delivery option."),
+  discount: z.number().int("Use a whole number for the discount.").min(0, "The discount can't be negative."),
+})
+
+/** Changes an order's delivery option and discount; the total (and so the COD sent to Steadfast) follows. */
+export async function updatePricingAction(input: {
+  id: string
+  delivery: string
+  discount: number
+}): Promise<ActionResult> {
+  const parsed = pricingSchema.safeParse(input)
+  if (!parsed.success) return fail(parsed.error.issues[0].message)
+  const { id, delivery, discount } = parsed.data
+
+  const ctx = await requireBusiness()
+  const { data: order, error } = await ctx.supabase
+    .from("orders")
+    .select("*")
+    .eq("business_id", ctx.business.id)
+    .eq("id", id)
+    .maybeSingle()
+  if (error) return fail(errorMessage(error))
+  if (!order) return fail("Order not found.")
+  if (!pricingEditable(order)) {
+    return fail(
+      order.sent_to_steadfast_at
+        ? "This order is already booked in Steadfast, so its COD can't change here."
+        : "Only Pending and Hold orders can be changed.",
+    )
+  }
+
+  const charge = DELIVERY_OPTIONS.find((o) => o.title === delivery)!.charge
+  const subtotal = itemsSubtotal(order)
+  const total = subtotal + charge - discount
+  if (total < 0) return fail(`The discount can be at most ${formatTaka(subtotal + charge)}.`)
+
+  const { error: saveError } = await ctx.supabase
+    .from("orders")
+    .update({ shipping_title: delivery, delivery_charge: charge, discount, total_amount: total })
+    .eq("id", order.id)
+  if (saveError) return fail(errorMessage(saveError))
+  refresh()
+  return { ok: true, message: `Saved. ${order.order_number} total is now ${formatTaka(total)}.` }
 }

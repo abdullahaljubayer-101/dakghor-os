@@ -9,8 +9,9 @@ import { OrderStatusBadge, PaymentStatusBadge } from "@/components/status-badges
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { requireBusiness } from "@/lib/dal"
-import { codAmount, formatTaka, orderItems, steadfastConsignmentUrl } from "@/lib/orders"
+import { formatTaka, orderItems, steadfastConsignmentUrl } from "@/lib/orders"
 
+import { OrderAmounts } from "./order-amounts"
 import { OrderControls } from "./order-controls"
 
 export const metadata: Metadata = { title: "Order" }
@@ -76,7 +77,6 @@ async function OrderDetail({ params }: { params: PageProps<"/orders/[id]">["para
               }
             />
             <Info label="Address" value={[order.address, order.city].filter(Boolean).join(", ")} className="sm:col-span-2" />
-            {order.shipping_title && <Info label="Shipping" value={order.shipping_title} />}
             {order.customer_note && <Info label="Customer note" value={order.customer_note} className="sm:col-span-2" />}
           </CardContent>
         </Card>
@@ -98,16 +98,7 @@ async function OrderDetail({ params }: { params: PageProps<"/orders/[id]">["para
                 <p className="shrink-0 font-medium">{formatTaka(item.total)}</p>
               </div>
             ))}
-            <div className="mt-1 grid gap-1 border-t pt-3">
-              <div className="flex justify-between font-semibold">
-                <span>Order total</span>
-                <span>{formatTaka(Number(order.total_amount))}</span>
-              </div>
-              <div className="flex justify-between text-muted-foreground">
-                <span>Cash to collect (COD)</span>
-                <span>{formatTaka(codAmount(order))}</span>
-              </div>
-            </div>
+            <OrderAmounts key={order.updated_at} order={order} />
           </CardContent>
         </Card>
       </div>

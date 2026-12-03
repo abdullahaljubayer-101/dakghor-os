@@ -2,7 +2,7 @@ import "server-only"
 
 import type { ShopifyCredentials } from "@/lib/dal"
 import type { PaymentStatus } from "@/lib/database.types"
-import type { OrderItem } from "@/lib/orders"
+import { FREE_DELIVERY, type OrderItem } from "@/lib/orders"
 
 const API_VERSION = "2026-10"
 
@@ -116,7 +116,7 @@ const ORDERS_QUERY = /* GraphQL */ `
         totalPriceSet { shopMoney { amount } }
         shippingAddress { name phone address1 address2 city zip }
         billingAddress { name phone }
-        shippingLine { title }
+        shippingLine { title discountedPriceSet { shopMoney { amount } } }
         lineItems(first: 100) {
           nodes {
             name
@@ -152,7 +152,7 @@ interface ShopifyOrderNode {
     zip: string | null
   } | null
   billingAddress: { name: string | null; phone: string | null } | null
-  shippingLine: { title: string } | null
+  shippingLine: { title: string; discountedPriceSet: { shopMoney: { amount: string } } } | null
   lineItems: {
     nodes: {
       name: string
@@ -177,6 +177,8 @@ export interface FetchedOrder {
   address: string
   city: string
   shippingTitle: string | null
+  /** What the customer paid for delivery; 0 when Shopify gave free delivery. */
+  deliveryCharge: number
   customerNote: string | null
   total: number
   items: OrderItem[]
@@ -190,6 +192,8 @@ function paymentStatusFromShopify(n: ShopifyOrderNode): PaymentStatus {
   if (n.displayFinancialStatus !== "PAID") return "unpaid"
   return n.paymentGatewayNames.some((g) => /bkash/i.test(g)) ? "paid_bkash" : "paid_cod"
 }
+
+const deliveryCharge = (n: ShopifyOrderNode) => Number(n.shippingLine?.discountedPriceSet.shopMoney.amount ?? 0)
 
 function toFetchedOrder(n: ShopifyOrderNode): FetchedOrder {
   const ship = n.shippingAddress
@@ -208,7 +212,9 @@ function toFetchedOrder(n: ShopifyOrderNode): FetchedOrder {
     phone: (ship?.phone || n.billingAddress?.phone || n.phone || "").trim(),
     address: [ship?.address1, ship?.address2].filter(Boolean).join(", ").trim(),
     city: [ship?.city, ship?.zip].filter(Boolean).join(" ").trim(),
-    shippingTitle: n.shippingLine?.title ?? null,
+    // Free delivery in Shopify (e.g. orders of Tk 1000+) becomes DakghorOS's "Free Delivery" option.
+    shippingTitle: n.shippingLine ? (deliveryCharge(n) === 0 ? FREE_DELIVERY : n.shippingLine.title) : null,
+    deliveryCharge: deliveryCharge(n),
     customerNote: n.note,
     total: Number((cancelled ? n.totalPriceSet : n.currentTotalPriceSet).shopMoney.amount),
     items: n.lineItems.nodes
