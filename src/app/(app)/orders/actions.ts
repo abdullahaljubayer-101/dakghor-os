@@ -13,9 +13,12 @@ import {
 import type { OrderRow, OrderStatus } from "@/lib/database.types"
 import {
   cancelOrder,
+  editDeliveryAndDiscount,
   fetchOrdersSince,
   getAccessToken,
+  markAsPaid,
   markFulfilledAndDelivered,
+  setFulfillmentStage,
   ShopifyError,
 } from "@/lib/integrations/shopify"
 import {
@@ -134,6 +137,7 @@ export async function fetchOrdersAction(): Promise<ActionResult> {
         city: o.city,
         shipping_title: o.shippingTitle,
         delivery_charge: o.deliveryCharge,
+        email: o.email,
         customer_note: o.customerNote,
         total_amount: o.total,
         items: o.items as unknown as OrderRow["items"],
@@ -235,6 +239,7 @@ export async function sendToSteadfastAction(orderIds: string[]): Promise<ActionR
         recipient_phone: phone,
         recipient_address: address.slice(0, 490),
         cod_amount: codAmount(order),
+        recipient_email: order.email || undefined,
         note: itemsNote(orderItems(order)).slice(0, 480) || undefined,
       },
     })
@@ -253,6 +258,7 @@ export async function sendToSteadfastAction(orderIds: string[]): Promise<ActionR
   }
 
   let sent = 0
+  const booked: OrderRow[] = []
   const now = new Date().toISOString()
   for (const result of results) {
     const entry = toSend.find((t) => t.parcel.invoice === result.invoice)
@@ -272,7 +278,23 @@ export async function sendToSteadfastAction(orderIds: string[]): Promise<ActionR
       })
       .eq("id", entry.order.id)
     if (updateError) problems.push(`${result.invoice}: booked in Steadfast but not saved here (${updateError.message}).`)
-    else sent++
+    else {
+      sent++
+      booked.push(entry.order)
+    }
+  }
+
+  // Mirror "Processing" in Shopify as "In progress". The parcel is booked either way, so this never undoes a send.
+  const shopCreds = booked.length ? await getShopifyCredentials(ctx) : null
+  if (shopCreds) {
+    const token = shopifySession(shopCreds)
+    await eachLimit(booked, 4, async (o) => {
+      try {
+        await pushToShopify(shopCreds, token, o, "processing", "booked in Steadfast")
+      } catch (e) {
+        problems.push(`${o.order_number}: sent, but Shopify could not mark it in progress: ${errorMessage(e)}`)
+      }
+    })
   }
 
   refresh()
@@ -303,6 +325,8 @@ async function pushToShopify(
     })
   } else if (status === "cancelled") {
     await cancelOrder(creds, await token(), order.shopify_order_id, `Cancelled by DakghorOS: ${why}`)
+  } else {
+    await setFulfillmentStage(creds, await token(), order.shopify_order_id, status)
   }
 }
 
@@ -388,6 +412,13 @@ export async function syncOrderStatusAction(): Promise<ActionResult> {
           return
         }
       }
+      if (status === "processing" && order.order_status === "pending") {
+        try {
+          await pushToShopify(shopCreds!, token, order, "processing", "booked in Steadfast")
+        } catch (e) {
+          problems.push(`${order.order_number}: now Processing, but Shopify could not mark it in progress: ${errorMessage(e)}`)
+        }
+      }
       counts[status as "complete" | "cancelled" | "processing"]++
       const { error } = await ctx.supabase
         .from("orders")
@@ -461,32 +492,39 @@ export async function updateStatusesAction(input: {
 
   const { data: orders, error } = await ctx.supabase
     .from("orders")
-    .select("id, order_number, order_status, shopify_order_id, steadfast_tracking_code")
+    .select("id, order_number, order_status, payment_status, shopify_order_id, steadfast_tracking_code")
     .eq("business_id", ctx.business.id)
     .in("id", ids)
   if (error) return fail(errorMessage(error))
 
-  // Complete and Cancelled are mirrored to Shopify first; an order Shopify refuses is left unchanged.
+  // Every change Shopify can show is made there first; an order Shopify refuses is left unchanged here.
+  // Shopify can't take a paid order back to unpaid, so that change stays in DakghorOS only.
   const problems: string[] = []
   const okIds: string[] = []
   const target = changes.order_status
-  const needsShopify = (o: (typeof orders)[number]) =>
-    (target === "complete" || target === "cancelled") && o.order_status !== target
-  const toPush = orders.filter(needsShopify)
-  okIds.push(...orders.filter((o) => !needsShopify(o)).map((o) => o.id))
+  const newPayment = changes.payment_status
+  const statusPush = (o: (typeof orders)[number]) => Boolean(target && o.order_status !== target)
+  const paidPush = (o: (typeof orders)[number]) =>
+    Boolean(newPayment && newPayment !== "unpaid" && o.payment_status === "unpaid")
+  const toPush = orders.filter((o) => statusPush(o) || paidPush(o))
+  okIds.push(...orders.filter((o) => !toPush.includes(o)).map((o) => o.id))
 
   if (toPush.length) {
     const creds = await getShopifyCredentials(ctx)
-    if (!creds) return fail("Connect Shopify in Settings first: Complete and Cancelled are also updated in Shopify.")
+    if (!creds) return fail("Connect Shopify in Settings first: status changes are also made in Shopify.")
     const token = shopifySession(creds)
     await eachLimit(toPush, 4, async (o) => {
       try {
-        await pushToShopify(creds, token, o, target!, "set by hand in DakghorOS")
+        if (statusPush(o)) await pushToShopify(creds, token, o, target!, "set by hand in DakghorOS")
+        if (paidPush(o)) await markAsPaid(creds, await token(), o.shopify_order_id)
         okIds.push(o.id)
       } catch (e) {
         problems.push(`${o.order_number}: Shopify: ${errorMessage(e)} Left unchanged.`)
       }
     })
+  }
+  if (newPayment === "unpaid" && orders.some((o) => o.payment_status !== "unpaid")) {
+    problems.push("Shopify can't mark a paid order unpaid, so that change is in DakghorOS only.")
   }
 
   let n = 0
@@ -559,11 +597,29 @@ export async function updatePricingAction(input: {
   const total = subtotal + charge - discount
   if (total < 0) return fail(`The discount can be at most ${formatTaka(subtotal + charge)}.`)
 
+  const unchanged =
+    order.shipping_title === delivery && Number(order.delivery_charge) === charge && Number(order.discount) === discount
+  if (unchanged) return { ok: true, message: "Nothing changed." }
+
+  // Shopify first (emailing the customer the updated order); if it refuses, nothing changes here either.
+  const creds = await getShopifyCredentials(ctx)
+  if (!creds) return fail("Connect Shopify in Settings first: delivery and discount changes are also made in Shopify.")
+  try {
+    await editDeliveryAndDiscount(creds, await getAccessToken(creds), order.shopify_order_id, {
+      deliveryTitle: delivery,
+      deliveryCharge: charge,
+      discount,
+      expectedTotal: total,
+    })
+  } catch (e) {
+    return fail(`Shopify: ${errorMessage(e)} Nothing was changed.`)
+  }
+
   const { error: saveError } = await ctx.supabase
     .from("orders")
     .update({ shipping_title: delivery, delivery_charge: charge, discount, total_amount: total })
     .eq("id", order.id)
   if (saveError) return fail(errorMessage(saveError))
   refresh()
-  return { ok: true, message: `Saved. ${order.order_number} total is now ${formatTaka(total)}.` }
+  return { ok: true, message: `Saved in DakghorOS and Shopify. ${order.order_number} total is now ${formatTaka(total)}.` }
 }

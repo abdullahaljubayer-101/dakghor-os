@@ -49,6 +49,7 @@ export interface SteadfastParcel {
   recipient_phone: string
   recipient_address: string
   cod_amount: number
+  recipient_email?: string
   note?: string
 }
 

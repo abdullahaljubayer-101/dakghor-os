@@ -197,8 +197,12 @@ export function SettingsForms({ business }: { business: SettingsData }) {
         badge={<ConnectionBadge connected={business.shopifyConnected} />}
         description={
           <>
-            From your app in the Shopify Dev Dashboard (Settings → Credentials). The app needs the{" "}
-            <code className="text-xs">read_orders</code> and <code className="text-xs">read_all_orders</code> scopes.{" "}
+            From your app in the Shopify Dev Dashboard (Settings → Credentials). The app needs the scopes{" "}
+            <code className="text-xs">
+              read_orders, read_all_orders, write_orders, write_order_edits, read_fulfillments, write_fulfillments,
+              read_merchant_managed_fulfillment_orders, write_merchant_managed_fulfillment_orders
+            </code>{" "}
+            and protected customer data (name, email, phone, address).{" "}
             <a
               href="https://shopify.dev/docs/apps/build/authentication-authorization/client-credentials-grant"
               target="_blank"

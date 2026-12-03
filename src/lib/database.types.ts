@@ -103,6 +103,7 @@ export type Database = {
           customer_note: string | null
           delivery_charge: number
           discount: number
+          email: string | null
           id: string
           items: Json
           order_number: string
@@ -130,6 +131,7 @@ export type Database = {
           customer_note?: string | null
           delivery_charge?: number
           discount?: number
+          email?: string | null
           id?: string
           items?: Json
           order_number: string
@@ -157,6 +159,7 @@ export type Database = {
           customer_note?: string | null
           delivery_charge?: number
           discount?: number
+          email?: string | null
           id?: string
           items?: Json
           order_number?: string

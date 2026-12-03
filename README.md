@@ -10,6 +10,8 @@ I run an online shop, and every day I was copying orders from Shopify into Stead
 - 🖨️ **Print** sends a 50 x 80 mm invoice sticker straight to a Bluetooth thermal printer from Chrome (for Processing orders, then it says Reprint).
 - 🔗 Every order shows its Steadfast consignment ID, one click opens it in Steadfast.
 - 💸 Delivery charge comes in from Shopify (Inside Dhaka, Sub Area of Dhaka, Outside Dhaka or Free Delivery). Before sending, you can switch the delivery option or give a discount, by amount or by typing the new total, and the new total is what Steadfast collects.
+- 🔄 Changes you make in DakghorOS go to Shopify too wherever Shopify allows it: delivery and discount (the customer gets Shopify's updated-order email), Hold, Processing (shown as In progress), Pending, Complete, Cancelled and marking an order Paid.
+- ✉️ Customer emails come in from Shopify and go to Steadfast with the parcel.
 - ✅ Bulk update payment status (Unpaid, Paid (bKash), Paid (COD)) and order status (Pending, Hold, Processing, Complete, Cancelled). Setting Complete or Cancelled updates Shopify too.
 - ⚙️ Settings for business info, owner info, password, and the Shopify and Steadfast API keys.
 - 📱 Works on phones too.

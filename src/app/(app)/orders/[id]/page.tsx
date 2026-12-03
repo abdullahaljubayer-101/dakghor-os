@@ -76,6 +76,17 @@ async function OrderDetail({ params }: { params: PageProps<"/orders/[id]">["para
                 ) : null
               }
             />
+            <Info
+              label="Email"
+              value={
+                order.email ? (
+                  <a href={`mailto:${order.email}`} className="underline-offset-4 hover:underline">
+                    {order.email}
+                  </a>
+                ) : null
+              }
+              className="sm:col-span-2"
+            />
             <Info label="Address" value={[order.address, order.city].filter(Boolean).join(", ")} className="sm:col-span-2" />
             {order.customer_note && <Info label="Customer note" value={order.customer_note} className="sm:col-span-2" />}
           </CardContent>

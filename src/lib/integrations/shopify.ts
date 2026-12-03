@@ -111,6 +111,7 @@ const ORDERS_QUERY = /* GraphQL */ `
         displayFulfillmentStatus
         paymentGatewayNames
         note
+        email
         phone
         currentTotalPriceSet { shopMoney { amount } }
         totalPriceSet { shopMoney { amount } }
@@ -140,6 +141,7 @@ interface ShopifyOrderNode {
   displayFulfillmentStatus: string
   paymentGatewayNames: string[]
   note: string | null
+  email: string | null
   phone: string | null
   currentTotalPriceSet: { shopMoney: { amount: string } }
   totalPriceSet: { shopMoney: { amount: string } }
@@ -180,6 +182,7 @@ export interface FetchedOrder {
   /** What the customer paid for delivery; 0 when Shopify gave free delivery. */
   deliveryCharge: number
   customerNote: string | null
+  email: string | null
   total: number
   items: OrderItem[]
 }
@@ -216,6 +219,7 @@ function toFetchedOrder(n: ShopifyOrderNode): FetchedOrder {
     shippingTitle: n.shippingLine ? (deliveryCharge(n) === 0 ? FREE_DELIVERY : n.shippingLine.title) : null,
     deliveryCharge: deliveryCharge(n),
     customerNote: n.note,
+    email: n.email?.trim() || null,
     total: Number((cancelled ? n.totalPriceSet : n.currentTotalPriceSet).shopMoney.amount),
     items: n.lineItems.nodes
       .filter((i) => quantity(i) > 0)
@@ -264,7 +268,8 @@ const ORDER_STATE_QUERY = /* GraphQL */ `
     order(id: $id) {
       cancelledAt
       displayFulfillmentStatus
-      fulfillmentOrders(first: 20) { nodes { id status } }
+      displayFinancialStatus
+      fulfillmentOrders(first: 20) { nodes { id status fulfillmentHolds { id handle } } }
       fulfillments(first: 20) { id displayStatus status }
     }
   }
@@ -273,7 +278,8 @@ const ORDER_STATE_QUERY = /* GraphQL */ `
 interface OrderState {
   cancelledAt: string | null
   displayFulfillmentStatus: string
-  fulfillmentOrders: { nodes: { id: string; status: string }[] }
+  displayFinancialStatus: string | null
+  fulfillmentOrders: { nodes: { id: string; status: string; fulfillmentHolds: { id: string; handle: string | null }[] }[] }
   fulfillments: { id: string; displayStatus: string | null; status: string }[]
 }
 
@@ -304,10 +310,14 @@ export async function markFulfilledAndDelivered(
   const state = await orderState(creds, token, shopifyOrderId)
   if (state.cancelledAt) throw new ShopifyError("the order is cancelled in Shopify, so it can't be fulfilled.")
 
-  const open = state.fulfillmentOrders.nodes.filter((f) => f.status === "OPEN" || f.status === "IN_PROGRESS")
-  if (state.fulfillmentOrders.nodes.some((f) => f.status === "ON_HOLD")) {
-    throw new ShopifyError("the order is on hold in Shopify. Release the hold, then try again.")
+  await releaseOurHolds(creds, token, state)
+  const after = state.fulfillmentOrders.nodes.some((f) => f.status === "ON_HOLD")
+    ? await orderState(creds, token, shopifyOrderId)
+    : state
+  if (after.fulfillmentOrders.nodes.some((f) => f.status === "ON_HOLD")) {
+    throw new ShopifyError("the order is on hold in Shopify (not by DakghorOS). Release that hold, then try again.")
   }
+  const open = after.fulfillmentOrders.nodes.filter((f) => f.status === "OPEN" || f.status === "IN_PROGRESS")
 
   const fulfillmentIds = state.fulfillments.filter((f) => f.status === "SUCCESS" && f.displayStatus !== "DELIVERED").map((f) => f.id)
 
@@ -399,4 +409,256 @@ export async function cancelOrder(
     await new Promise((r) => setTimeout(r, 1000))
   }
   throw new ShopifyError("Shopify accepted the cancellation but hasn't finished it yet. Check the order in Shopify.")
+}
+
+// ---------- Hold / in progress / paid ----------
+
+/** Holds placed by DakghorOS carry this handle, so only those are released again. */
+const HOLD_HANDLE = "dakghoros"
+
+async function releaseOurHolds(creds: ShopifyCredentials, token: string, state: OrderState) {
+  for (const fo of state.fulfillmentOrders.nodes) {
+    const ours = fo.fulfillmentHolds.filter((h) => h.handle === HOLD_HANDLE).map((h) => h.id)
+    if (!ours.length) continue
+    const data = await graphql<{ fulfillmentOrderReleaseHold: { userErrors: { message: string }[] } }>(
+      creds,
+      token,
+      /* GraphQL */ `
+        mutation Release($id: ID!, $holdIds: [ID!]) {
+          fulfillmentOrderReleaseHold(id: $id, holdIds: $holdIds) {
+            userErrors { message }
+          }
+        }
+      `,
+      { id: fo.id, holdIds: ours },
+    )
+    userErrors(data.fulfillmentOrderReleaseHold.userErrors)
+  }
+}
+
+/**
+ * Mirrors DakghorOS's Pending / Hold / Processing on Shopify's fulfillment orders:
+ * Hold -> "On hold", Processing (booked in Steadfast) -> "In progress", Pending -> back to "Unfulfilled".
+ * Fulfilled, closed or cancelled orders are left alone.
+ */
+export async function setFulfillmentStage(
+  creds: ShopifyCredentials,
+  token: string,
+  shopifyOrderId: number,
+  stage: "pending" | "hold" | "processing",
+): Promise<void> {
+  const state = await orderState(creds, token, shopifyOrderId)
+  if (state.cancelledAt) throw new ShopifyError("the order is cancelled in Shopify.")
+
+  if (stage === "hold") {
+    for (const fo of state.fulfillmentOrders.nodes.filter((f) => f.status === "OPEN" || f.status === "IN_PROGRESS")) {
+      const data = await graphql<{ fulfillmentOrderHold: { userErrors: { message: string }[] } }>(
+        creds,
+        token,
+        /* GraphQL */ `
+          mutation Hold($id: ID!, $hold: FulfillmentOrderHoldInput!) {
+            fulfillmentOrderHold(id: $id, fulfillmentHold: $hold) {
+              userErrors { message }
+            }
+          }
+        `,
+        { id: fo.id, hold: { reason: "OTHER", reasonNotes: "On hold in DakghorOS", handle: HOLD_HANDLE, notifyMerchant: false } },
+      )
+      userErrors(data.fulfillmentOrderHold.userErrors)
+    }
+    return
+  }
+
+  await releaseOurHolds(creds, token, state)
+  const fresh = await orderState(creds, token, shopifyOrderId)
+  for (const fo of fresh.fulfillmentOrders.nodes) {
+    if (stage === "processing" && fo.status === "OPEN") {
+      const data = await graphql<{ fulfillmentOrderReportProgress: { userErrors: { message: string }[] } }>(
+        creds,
+        token,
+        /* GraphQL */ `
+          mutation Progress($id: ID!) {
+            fulfillmentOrderReportProgress(id: $id, progressReport: { reasonNotes: "Booked in Steadfast" }) {
+              userErrors { message }
+            }
+          }
+        `,
+        { id: fo.id },
+      )
+      userErrors(data.fulfillmentOrderReportProgress.userErrors)
+    } else if (stage === "pending" && fo.status === "IN_PROGRESS") {
+      const data = await graphql<{ fulfillmentOrderOpen: { userErrors: { message: string }[] } }>(
+        creds,
+        token,
+        /* GraphQL */ `
+          mutation Open($id: ID!) {
+            fulfillmentOrderOpen(id: $id) {
+              userErrors { message }
+            }
+          }
+        `,
+        { id: fo.id },
+      )
+      userErrors(data.fulfillmentOrderOpen.userErrors)
+    }
+  }
+}
+
+/** Records the outstanding balance as paid in Shopify. Does nothing if Shopify already shows it Paid. */
+export async function markAsPaid(creds: ShopifyCredentials, token: string, shopifyOrderId: number): Promise<void> {
+  const state = await orderState(creds, token, shopifyOrderId)
+  if (state.displayFinancialStatus === "PAID") return
+  if (state.cancelledAt) throw new ShopifyError("the order is cancelled in Shopify, so it can't be marked paid.")
+  const data = await graphql<{ orderMarkAsPaid: { userErrors: { message: string }[] } }>(
+    creds,
+    token,
+    /* GraphQL */ `
+      mutation Paid($input: OrderMarkAsPaidInput!) {
+        orderMarkAsPaid(input: $input) {
+          userErrors { message }
+        }
+      }
+    `,
+    { input: { id: orderGid(shopifyOrderId) } },
+  )
+  userErrors(data.orderMarkAsPaid.userErrors)
+}
+
+// ---------- Order edit: delivery and discount ----------
+
+export const DAKGHOR_DISCOUNT = "DakghorOS discount"
+
+interface CalculatedOrder {
+  id: string
+  totalPriceSet: { shopMoney: { amount: string } }
+  shippingLines: { id: string | null; title: string; stagedStatus: string; price: { shopMoney: { amount: string } } }[]
+  lineItems: {
+    nodes: {
+      id: string
+      quantity: number
+      originalUnitPriceSet: { shopMoney: { amount: string } }
+      calculatedDiscountAllocations: { discountApplication: { id: string; description: string | null } }[]
+    }[]
+  }
+}
+
+const CALCULATED_ORDER = /* GraphQL */ `
+  id
+  totalPriceSet { shopMoney { amount } }
+  shippingLines { id title stagedStatus price { shopMoney { amount } } }
+  lineItems(first: 100) {
+    nodes {
+      id
+      quantity
+      originalUnitPriceSet { shopMoney { amount } }
+      calculatedDiscountAllocations { discountApplication { id description } }
+    }
+  }
+`
+
+/**
+ * Changes the order's delivery line and DakghorOS discount in Shopify with an order edit, then checks Shopify's new
+ * total matches `expectedTotal` before saving. Nothing is saved in Shopify if anything fails or the total is off.
+ * The discount goes on the most expensive item (Shopify only allows item discounts after checkout).
+ */
+export async function editDeliveryAndDiscount(
+  creds: ShopifyCredentials,
+  token: string,
+  shopifyOrderId: number,
+  change: { deliveryTitle: string; deliveryCharge: number; discount: number; expectedTotal: number },
+): Promise<void> {
+  const begin = await graphql<{
+    orderEditBegin: { calculatedOrder: CalculatedOrder | null; userErrors: { message: string }[] }
+  }>(
+    creds,
+    token,
+    `mutation Begin($id: ID!) { orderEditBegin(id: $id) { calculatedOrder { ${CALCULATED_ORDER} } userErrors { message } } }`,
+    { id: orderGid(shopifyOrderId) },
+  )
+  userErrors(begin.orderEditBegin.userErrors)
+  let calc = begin.orderEditBegin.calculatedOrder
+  if (!calc) throw new ShopifyError("Shopify did not start the order edit.")
+  const editId = calc.id
+  const money = (amount: number) => ({ amount: amount.toFixed(2), currencyCode: "BDT" })
+
+  // Delivery: replace the shipping line when the option or price differs.
+  const lines = calc.shippingLines.filter((l) => l.stagedStatus !== "REMOVED")
+  const sameDelivery =
+    lines.length === 1 &&
+    lines[0].title === change.deliveryTitle &&
+    Number(lines[0].price.shopMoney.amount) === change.deliveryCharge
+  if (!sameDelivery) {
+    for (const line of lines) {
+      if (!line.id) continue
+      const data = await graphql<{ orderEditRemoveShippingLine: { userErrors: { message: string }[] } }>(
+        creds,
+        token,
+        `mutation RemoveShip($id: ID!, $lineId: ID!) { orderEditRemoveShippingLine(id: $id, shippingLineId: $lineId) { userErrors { message } } }`,
+        { id: editId, lineId: line.id },
+      )
+      userErrors(data.orderEditRemoveShippingLine.userErrors)
+    }
+    const data = await graphql<{ orderEditAddShippingLine: { userErrors: { message: string }[] } }>(
+      creds,
+      token,
+      `mutation AddShip($id: ID!, $line: OrderEditAddShippingLineInput!) { orderEditAddShippingLine(id: $id, shippingLine: $line) { userErrors { message } } }`,
+      { id: editId, line: { title: change.deliveryTitle, price: money(change.deliveryCharge) } },
+    )
+    userErrors(data.orderEditAddShippingLine.userErrors)
+  }
+
+  // Discount: drop the previous DakghorOS discount, then add the new one on the priciest item.
+  const previous = new Set(
+    calc.lineItems.nodes.flatMap((li) =>
+      li.calculatedDiscountAllocations
+        .filter((a) => a.discountApplication.description === DAKGHOR_DISCOUNT)
+        .map((a) => a.discountApplication.id),
+    ),
+  )
+  for (const discountId of previous) {
+    const data = await graphql<{ orderEditRemoveDiscount: { userErrors: { message: string }[] } }>(
+      creds,
+      token,
+      `mutation RemoveDiscount($id: ID!, $discountId: ID!) { orderEditRemoveDiscount(id: $id, discountApplicationId: $discountId) { userErrors { message } } }`,
+      { id: editId, discountId },
+    )
+    userErrors(data.orderEditRemoveDiscount.userErrors)
+  }
+  if (change.discount > 0) {
+    const items = calc.lineItems.nodes.filter((li) => li.quantity > 0)
+    if (!items.length) throw new ShopifyError("the order has no items left to discount.")
+    const priciest = items.reduce((a, b) =>
+      Number(b.originalUnitPriceSet.shopMoney.amount) > Number(a.originalUnitPriceSet.shopMoney.amount) ? b : a,
+    )
+    const data = await graphql<{ orderEditAddLineItemDiscount: { userErrors: { message: string }[] } }>(
+      creds,
+      token,
+      `mutation AddDiscount($id: ID!, $lineItemId: ID!, $discount: OrderEditAppliedDiscountInput!) { orderEditAddLineItemDiscount(id: $id, lineItemId: $lineItemId, discount: $discount) { userErrors { message } } }`,
+      { id: editId, lineItemId: priciest.id, discount: { description: DAKGHOR_DISCOUNT, fixedValue: money(change.discount) } },
+    )
+    userErrors(data.orderEditAddLineItemDiscount.userErrors)
+  }
+
+  // Check the result before saving anything.
+  const check = await graphql<{ node: CalculatedOrder | null }>(
+    creds,
+    token,
+    `query Calc($id: ID!) { node(id: $id) { ... on CalculatedOrder { ${CALCULATED_ORDER} } } }`,
+    { id: editId },
+  )
+  calc = check.node
+  const shopifyTotal = Number(calc?.totalPriceSet.shopMoney.amount)
+  if (!calc || Math.abs(shopifyTotal - change.expectedTotal) > 0.009) {
+    throw new ShopifyError(
+      `Shopify would make the total Tk ${shopifyTotal}, not Tk ${change.expectedTotal}, so nothing was changed there.`,
+    )
+  }
+
+  const commit = await graphql<{ orderEditCommit: { userErrors: { message: string }[] } }>(
+    creds,
+    token,
+    `mutation Commit($id: ID!) { orderEditCommit(id: $id, notifyCustomer: true, staffNote: "Delivery or discount changed in DakghorOS") { userErrors { message } } }`,
+    { id: editId },
+  )
+  userErrors(commit.orderEditCommit.userErrors)
 }
