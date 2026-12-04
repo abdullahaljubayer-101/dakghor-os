@@ -4,9 +4,11 @@ I run an online shop, and every day I was copying orders from Shopify into Stead
 
 ## ✨ What it does
 
+- 🧭 A dashboard layout with a sidebar: **Dashboard** (orders to send, in delivery, money waiting for payout, last payout, this month), **Orders**, **Finance** and **Settings**.
 - 🛍️ **Fetch Orders** pulls orders from Shopify. The first time it brings in everything, after that only new orders. Fulfilled orders come in as Complete, paid ones as Paid (COD) or Paid (bKash).
 - 🚚 **Send** books the selected orders as Steadfast parcels in one go (COD is the order total, or 0 when it's already paid).
 - 🔄 **Sync Order Status** checks Pending and Processing orders in Steadfast. Delivered ones become Complete and get fulfilled + delivered in Shopify, cancelled, partly delivered or deleted ones get cancelled in both.
+- 💰 **Payments sync automatically.** Sync Order Status also reads your Steadfast payouts. Once Steadfast pays a payout, its delivered orders turn Paid (COD) in DakghorOS and Shopify. The Finance page lists every payout (collected, delivery charge, COD charge, what you received) and the parcels in it.
 - 🖨️ **Print** sends a 50 x 80 mm invoice sticker straight to a Bluetooth thermal printer from Chrome (for Processing orders, then it says Reprint).
 - 🔗 Every order shows its Steadfast consignment ID, one click opens it in Steadfast.
 - 💸 Delivery charge comes in from Shopify (Inside Dhaka, Sub Area of Dhaka, Outside Dhaka or Free Delivery). Before sending, you can switch the delivery option or give a discount, by amount or by typing the new total, and the new total is what Steadfast collects.

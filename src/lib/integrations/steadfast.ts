@@ -173,3 +173,97 @@ export async function getPaidConsignments(
   await Promise.all(Array.from({ length: Math.min(5, ids.length) }, worker))
   return out
 }
+
+// ---------- Payouts ----------
+
+export interface Payout {
+  paymentId: string
+  /** Steadfast's status, "paid" once the money has been sent to you. */
+  status: string
+  collected: number
+  deliveryCharges: number
+  codCharge: number
+  received: number
+  method: string | null
+  createdAt: string | null
+  paidAt: string | null
+}
+
+export interface PayoutParcel {
+  consignmentId: number
+  invoice: string
+  /** What was collected for delivered / partly delivered parcels; the booked COD for returned ones. */
+  codAmount: number
+  deliveryStatus: string
+}
+
+interface RawPayout {
+  payment_id: string
+  amount: number
+  due_bills: number
+  charges: number
+  total: number
+  method?: string | null
+  status_label: string
+  created_at?: string | null
+  paid_at?: string | null
+  consignments?: { consignment_id: number; invoice: string; cod_amount: number; status: string }[]
+}
+
+/** Steadfast sends times as "2026-12-04 10:39:13" in Bangladesh time. */
+function dhakaTime(value: string | null | undefined): string | null {
+  if (!value) return null
+  const iso = value.includes("T") ? value : value.replace(" ", "T") + "+06:00"
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? null : d.toISOString()
+}
+
+function toPayout(p: RawPayout): Payout {
+  return {
+    paymentId: p.payment_id,
+    status: p.status_label,
+    collected: Number(p.amount) || 0,
+    deliveryCharges: Number(p.due_bills) || 0,
+    codCharge: Number(p.charges) || 0,
+    received: Number(p.total) || 0,
+    method: p.method ?? null,
+    createdAt: dhakaTime(p.created_at),
+    paidAt: dhakaTime(p.paid_at),
+  }
+}
+
+/** Every payout, oldest first (Steadfast's order, 10 per page). */
+export async function listPayouts(creds: SteadfastCredentials): Promise<Payout[]> {
+  const out: Payout[] = []
+  for (let page = 1; page <= 200; page++) {
+    const res = await request(creds, `/payments?page=${page}`)
+    if (!res.ok) throw new SteadfastError(`Steadfast answered ${res.status} for the payments list.`)
+    const json = (await res.json()) as { payments?: RawPayout[] }
+    const payments = json.payments ?? []
+    if (payments.length === 0) break
+    out.push(...payments.map(toPayout))
+  }
+  return out
+}
+
+/** One payout with the parcels it covers. */
+export async function getPayout(
+  creds: SteadfastCredentials,
+  paymentId: string,
+): Promise<{ payout: Payout; parcels: PayoutParcel[] }> {
+  const res = await request(creds, `/payments/${encodeURIComponent(paymentId)}`)
+  if (!res.ok) throw new SteadfastError(`Steadfast answered ${res.status} for payout ${paymentId}.`)
+  const json = (await res.json()) as { payment?: RawPayout }
+  if (!json.payment) throw new SteadfastError(`Steadfast returned no details for payout ${paymentId}.`)
+  return {
+    payout: toPayout(json.payment),
+    parcels: (json.payment.consignments ?? [])
+      .filter((c) => c.consignment_id && c.invoice)
+      .map((c) => ({
+        consignmentId: c.consignment_id,
+        invoice: c.invoice,
+        codAmount: Number(c.cod_amount) || 0,
+        deliveryStatus: c.status,
+      })),
+  }
+}

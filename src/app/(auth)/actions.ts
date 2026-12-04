@@ -66,7 +66,7 @@ export async function loginAction(_prev: FormState, formData: FormData): Promise
     }
     return { error: "Wrong email or password." }
   }
-  redirect("/orders")
+  redirect("/dashboard")
 }
 
 export async function resendConfirmationAction(_prev: FormState, formData: FormData): Promise<FormState> {

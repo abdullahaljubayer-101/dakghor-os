@@ -188,6 +188,79 @@ export type Database = {
           },
         ]
       }
+      steadfast_payouts: {
+        Row: {
+          business_id: string
+          cod_charge: number
+          collected: number
+          delivery_charges: number
+          id: string
+          method: string | null
+          paid_at: string | null
+          parcels: number
+          payment_id: string
+          received: number
+          status_label: string
+          steadfast_created_at: string | null
+          synced_at: string
+        }
+        Insert: {
+          business_id: string
+          cod_charge?: number
+          collected?: number
+          delivery_charges?: number
+          id?: string
+          method?: string | null
+          paid_at?: string | null
+          parcels?: number
+          payment_id: string
+          received?: number
+          status_label: string
+          steadfast_created_at?: string | null
+          synced_at?: string
+        }
+        Update: Partial<Database["public"]["Tables"]["steadfast_payouts"]["Insert"]>
+        Relationships: []
+      }
+      steadfast_payout_items: {
+        Row: {
+          business_id: string
+          cod_amount: number
+          consignment_id: number
+          delivery_status: string
+          id: string
+          invoice: string
+          order_id: string | null
+          payout_id: string
+        }
+        Insert: {
+          business_id: string
+          cod_amount?: number
+          consignment_id: number
+          delivery_status: string
+          id?: string
+          invoice: string
+          order_id?: string | null
+          payout_id: string
+        }
+        Update: Partial<Database["public"]["Tables"]["steadfast_payout_items"]["Insert"]>
+        Relationships: [
+          {
+            foreignKeyName: "steadfast_payout_items_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "steadfast_payout_items_payout_id_fkey"
+            columns: ["payout_id"]
+            isOneToOne: false
+            referencedRelation: "steadfast_payouts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: { [_ in never]: never }
     Functions: { [_ in never]: never }
@@ -203,3 +276,5 @@ export type OrderRow = Database["public"]["Tables"]["orders"]["Row"]
 export type BusinessRow = Database["public"]["Tables"]["businesses"]["Row"]
 export type OrderStatus = Database["public"]["Enums"]["order_status"]
 export type PaymentStatus = Database["public"]["Enums"]["payment_status"]
+export type PayoutRow = Database["public"]["Tables"]["steadfast_payouts"]["Row"]
+export type PayoutItemRow = Database["public"]["Tables"]["steadfast_payout_items"]["Row"]

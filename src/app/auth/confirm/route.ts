@@ -9,8 +9,8 @@ export async function GET(request: NextRequest) {
   const tokenHash = searchParams.get("token_hash")
   const type = searchParams.get("type") as EmailOtpType | null
   const code = searchParams.get("code")
-  const nextParam = searchParams.get("next") ?? "/orders"
-  const next = nextParam.startsWith("/") && !nextParam.startsWith("//") ? nextParam : "/orders"
+  const nextParam = searchParams.get("next") ?? "/dashboard"
+  const next = nextParam.startsWith("/") && !nextParam.startsWith("//") ? nextParam : "/dashboard"
 
   const toLogin = (message: string, kind: "error" | "notice" = "error") => {
     const url = new URL("/login", origin)

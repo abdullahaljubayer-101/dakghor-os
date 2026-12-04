@@ -41,7 +41,7 @@ export async function updateSession(request: NextRequest) {
 
   if (signedIn && (path === "/login" || path === "/register")) {
     const url = request.nextUrl.clone()
-    url.pathname = "/orders"
+    url.pathname = "/dashboard"
     url.search = ""
     return NextResponse.redirect(url)
   }

@@ -11,6 +11,7 @@ import {
   type ShopifyCredentials,
 } from "@/lib/dal"
 import type { OrderRow, OrderStatus, PaymentStatus } from "@/lib/database.types"
+import { syncPayouts } from "@/lib/payouts"
 import {
   cancelOrder,
   editDeliveryAndDiscount,
@@ -365,8 +366,6 @@ export async function syncOrderStatusAction(): Promise<ActionResult> {
   } catch (e) {
     return fail(errorMessage(e))
   }
-  if (!processing.length && !pending.length) return { ok: true, message: "No Pending or Processing orders to check." }
-
   // Prove the keys work once, so a 401 on a single order below can't be mistaken for wrong keys.
   try {
     await getBalance(sfCreds)
@@ -450,20 +449,36 @@ export async function syncOrderStatusAction(): Promise<ActionResult> {
     .update({ steadfast_rejections: rejections.filter((t) => new Date(t).getTime() > since) })
     .eq("id", ctx.business.id)
 
-  // Pick up consignment IDs for parcels booked outside DakghorOS from Steadfast's latest payments.
+  // Payments: read Steadfast payouts and mark paid-out orders Paid (COD). Their parcels also fill in
+  // consignment IDs for orders booked outside DakghorOS.
+  let paymentNote = ""
   if (!stopped) {
     try {
-      await saveConsignmentIds(ctx, await getPaidConsignments(sfCreds, { newest: 3 }))
-    } catch {}
+      const payouts = await syncPayouts(ctx, sfCreds, shopCreds, token)
+      problems.push(...payouts.problems)
+      await saveConsignmentIds(
+        ctx,
+        payouts.parcels.map((p) => ({ consignmentId: p.consignmentId, invoice: p.invoice, trackingCode: null })),
+      )
+      const n = payouts.paidOrders.length
+      paymentNote =
+        ` Payments: ${payouts.newPayouts} new payout${payouts.newPayouts === 1 ? "" : "s"}` +
+        `, ${n} order${n === 1 ? "" : "s"} marked Paid (COD).`
+    } catch (e) {
+      problems.push(`Payments: ${errorMessage(e)}`)
+    }
   }
 
   refresh()
   const checked = all.length - counts.unchecked
   const summary =
-    `Checked ${checked} of ${all.length} order${all.length === 1 ? "" : "s"}: ` +
-    `${counts.complete} complete, ${counts.cancelled} cancelled, ${counts.processing} processing` +
-    (counts.notFound ? `, ${counts.notFound} not in Steadfast yet` : "") +
-    "." +
+    (all.length
+      ? `Checked ${checked} of ${all.length} order${all.length === 1 ? "" : "s"}: ` +
+        `${counts.complete} complete, ${counts.cancelled} cancelled, ${counts.processing} processing` +
+        (counts.notFound ? `, ${counts.notFound} not in Steadfast yet` : "") +
+        "."
+      : "No Pending or Processing orders to check.") +
+    paymentNote +
     (counts.unchecked && !stopped
       ? ` ${counts.unchecked} left for the next run, to keep your Steadfast keys from being locked. Run Sync again in about 5 minutes.`
       : "")
