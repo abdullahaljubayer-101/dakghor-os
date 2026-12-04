@@ -29,27 +29,36 @@ async function OrdersContent({ searchParams }: { searchParams: PageProps<"/order
   const page = Math.max(1, Number(params.page) || 1)
 
   const { supabase, business } = await requireBusiness()
+  // Strip characters that have meaning in PostgREST filters.
+  const term = q.replace(/[,()*%\\]/g, " ").trim()
 
-  let query = supabase
-    .from("orders")
-    .select("*", { count: "exact" })
-    .eq("business_id", business.id)
-    .order("shopify_created_at", { ascending: false })
-    .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1)
-  if (status) query = query.eq("order_status", status)
-  if (payment) query = query.eq("payment_status", payment)
-  if (q) {
-    // Strip characters that have meaning in PostgREST filters.
-    const term = q.replace(/[,()*%\\]/g, " ").trim()
-    if (term) query = query.or(`order_number.ilike.*${term}*,customer_name.ilike.*${term}*,phone.ilike.*${term}*`)
+  // The same filters for the list and for the total amount.
+  function filtered<T extends { eq: (c: string, v: string) => T; or: (f: string) => T }>(query: T): T {
+    let next = query.eq("business_id", business.id)
+    if (status) next = next.eq("order_status", status)
+    if (payment) next = next.eq("payment_status", payment)
+    if (term) next = next.or(`order_number.ilike.*${term}*,customer_name.ilike.*${term}*,phone.ilike.*${term}*`)
+    return next
   }
-  const { data: orders, count, error } = await query
+
+  const [{ data: orders, count, error }, totalAmount] = await Promise.all([
+    filtered(supabase.from("orders").select("*", { count: "exact" }))
+      .order("shopify_created_at", { ascending: false })
+      .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1),
+    sumAmounts(async (from, to) => {
+      let query = filtered(supabase.from("orders").select("total_amount"))
+      // Cancelled orders don't count towards the amount, unless that's what you're looking at.
+      if (status !== "cancelled") query = query.neq("order_status", "cancelled")
+      return query.order("id").range(from, to)
+    }),
+  ])
   if (error) throw new Error(error.message)
 
   return (
     <OrdersView
       orders={orders}
       total={count ?? 0}
+      totalAmount={totalAmount}
       page={page}
       pageSize={PAGE_SIZE}
       q={q}
@@ -61,6 +70,19 @@ async function OrdersContent({ searchParams }: { searchParams: PageProps<"/order
       firstFetchDone={Boolean(business.shopify_last_order_created_at)}
     />
   )
+}
+
+/** Adds up total_amount 1000 rows at a time (the most Supabase returns in one go). */
+async function sumAmounts(
+  fetchRange: (from: number, to: number) => PromiseLike<{ data: { total_amount: number }[] | null; error: { message: string } | null }>,
+): Promise<number> {
+  let sum = 0
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await fetchRange(from, from + 999)
+    if (error) throw new Error(error.message)
+    for (const row of data ?? []) sum += Number(row.total_amount)
+    if (!data || data.length < 1000) return sum
+  }
 }
 
 function OrdersSkeleton() {

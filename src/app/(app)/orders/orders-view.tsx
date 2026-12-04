@@ -12,7 +12,7 @@ import {
 } from "lucide-react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
-import { useMemo, useState, useTransition } from "react"
+import { useEffect, useMemo, useRef, useState, useTransition } from "react"
 import { toast } from "sonner"
 
 import { showResult } from "@/components/action-result"
@@ -21,16 +21,8 @@ import { OrderStatusBadge, PaymentStatusBadge } from "@/components/status-badges
 import { NO_CHANGE, StatusSelect } from "@/components/status-select"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import type { OrderRow, OrderStatus, PaymentStatus } from "@/lib/database.types"
 import { formatTaka, ORDER_STATUSES, PAYMENT_STATUSES, SETTABLE_PAYMENT_STATUSES, steadfastConsignmentUrl } from "@/lib/orders"
@@ -40,6 +32,9 @@ import { cn } from "@/lib/utils"
 import { fetchOrdersAction, sendToSteadfastAction, syncOrderStatusAction, updateStatusesAction } from "./actions"
 
 type Busy = "fetch" | "sync" | "send" | "update" | null
+
+/** How long typing must pause before the search runs. */
+const SEARCH_DEBOUNCE_MS = 400
 
 /** Info toast shown while a long action runs. */
 const NOTICES: Partial<Record<Exclude<Busy, null> | "fetchAll", { title: string; description: string }>> = {
@@ -55,6 +50,7 @@ const NOTICES: Partial<Record<Exclude<Busy, null> | "fetchAll", { title: string;
 export function OrdersView({
   orders,
   total,
+  totalAmount,
   page,
   pageSize,
   q,
@@ -67,6 +63,8 @@ export function OrdersView({
 }: {
   orders: OrderRow[]
   total: number
+  /** Sum of the matching orders' totals, cancelled ones left out unless you filter for them. */
+  totalAmount: number
   page: number
   pageSize: number
   q: string
@@ -83,7 +81,6 @@ export function OrdersView({
   const [payment, setPayment] = useState(NO_CHANGE)
   const [orderStatus, setOrderStatus] = useState(NO_CHANGE)
   const [busy, setBusy] = useState<Busy>(null)
-  const [confirmSend, setConfirmSend] = useState(false)
   const [, startTransition] = useTransition()
   // Page, filter and search changes: show which control is loading and dim the list until the data arrives.
   const [navPending, startNav] = useTransition()
@@ -141,6 +138,28 @@ export function OrdersView({
   }
   const loadingNav = (target: string) => navPending && navTarget === target
 
+  // Search as you type: wait until typing stops for a moment so the server isn't asked on every key.
+  const [search, setSearch] = useState(q)
+  const lastQ = useRef(q)
+  useEffect(() => {
+    // Keep the box in step when the URL changes some other way (back button, clearing filters).
+    if (q !== lastQ.current) {
+      lastQ.current = q
+      setSearch(q)
+    }
+  }, [q])
+  useEffect(() => {
+    const term = search.trim()
+    if (term === lastQ.current) return
+    const timer = setTimeout(() => {
+      lastQ.current = term
+      navigate("search", { q: term, page: 1 })
+    }, SEARCH_DEBOUNCE_MS)
+    return () => clearTimeout(timer)
+    // navigate changes every render; only the typed text should restart the timer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search])
+
   const pages = Math.max(1, Math.ceil(total / pageSize))
   const hasSelection = selectedIds.length > 0
 
@@ -161,6 +180,8 @@ export function OrdersView({
           <p className="text-sm text-muted-foreground">
             {total} order{total === 1 ? "" : "s"}
             {status || paymentFilter || q ? " match" : " in total"}
+            <span className="mx-1.5">·</span>
+            <span className="font-medium text-foreground tabular-nums">{formatTaka(totalAmount)}</span>
           </p>
         </div>
         <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
@@ -207,42 +228,38 @@ export function OrdersView({
       )}
 
       {/* Filters */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <form
-          className="relative w-full sm:max-w-xs"
-          onSubmit={(e) => {
-            e.preventDefault()
-            navigate("search", { q: String(new FormData(e.currentTarget).get("q") ?? "").trim(), page: 1 })
-          }}
-        >
+      <div className="grid gap-2 sm:flex sm:items-center">
+        <div className="relative w-full sm:flex-1">
           {loadingNav("search") ? (
             <Loader2Icon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />
           ) : (
             <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
           )}
           <Input
-            key={q}
-            name="q"
-            defaultValue={q}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
             placeholder="Search order ID, name or phone"
+            aria-label="Search orders"
             className="h-9 pl-8"
             type="search"
           />
-        </form>
-        <div className="grid gap-1.5 sm:justify-items-end">
-          <FilterChips
-            label="Order"
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:flex">
+          <FilterSelect
+            label="Order status"
+            allLabel="All orders"
             options={ORDER_STATUSES}
             value={status}
-            loading={(v) => loadingNav(`status-${v ?? "all"}`)}
-            onPick={(v) => navigate(`status-${v ?? "all"}`, { status: v, page: 1 })}
+            loading={loadingNav("status")}
+            onChange={(v) => navigate("status", { status: v, page: 1 })}
           />
-          <FilterChips
-            label="Payment"
+          <FilterSelect
+            label="Payment status"
+            allLabel="All payments"
             options={PAYMENT_STATUSES}
             value={paymentFilter}
-            loading={(v) => loadingNav(`payment-${v ?? "all"}`)}
-            onPick={(v) => navigate(`payment-${v ?? "all"}`, { payment: v, page: 1 })}
+            loading={loadingNav("payment")}
+            onChange={(v) => navigate("payment", { payment: v, page: 1 })}
           />
         </div>
       </div>
@@ -287,7 +304,10 @@ export function OrdersView({
             {busy === "update" && <Loader2Icon className="animate-spin" />}
             Update
           </Button>
-          <Button disabled={busy !== null || !steadfastConnected} onClick={() => setConfirmSend(true)}>
+          <Button
+            disabled={busy !== null || !steadfastConnected}
+            onClick={() => run("send", () => sendToSteadfastAction(selectedIds), () => setSelected(new Set()))}
+          >
             {busy === "send" ? <Loader2Icon className="animate-spin" /> : <SendIcon />}
             Send
           </Button>
@@ -446,36 +466,6 @@ export function OrdersView({
         </div>
       )}
 
-      {/* Confirm sending (it books real parcels) */}
-      <Dialog open={confirmSend} onOpenChange={setConfirmSend}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              Send {selectedIds.length} order{selectedIds.length === 1 ? "" : "s"} to Steadfast?
-            </DialogTitle>
-            <DialogDescription>
-              This books real parcels. Only Pending or Hold orders that were never sent go through, and they become
-              Processing. COD is the order total, or 0 if the order is already paid.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
-            <Button
-              onClick={() => {
-                setConfirmSend(false)
-                run(
-                  "send",
-                  () => sendToSteadfastAction(selectedIds),
-                  () => setSelected(new Set()),
-                )
-              }}
-            >
-              <SendIcon />
-              Send
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   )
 }
@@ -509,36 +499,41 @@ function EmptyState({ filtered }: { filtered: boolean }) {
   )
 }
 
-function FilterChips({
+const ALL = "__all__"
+
+function FilterSelect({
   label,
+  allLabel,
   options,
   value,
   loading,
-  onPick,
+  onChange,
 }: {
   label: string
+  allLabel: string
   options: { value: string; label: string }[]
   value: string | null
-  loading: (value: string | null) => boolean
-  onPick: (value: string | null) => void
+  loading: boolean
+  onChange: (value: string | null) => void
 }) {
+  const items = [{ value: ALL, label: allLabel }, ...options]
   return (
-    <div className="-mx-4 flex items-center gap-1 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0 sm:pb-0">
-      <span className="mr-1 shrink-0 text-xs text-muted-foreground">{label}</span>
-      {[{ value: null, label: "All" }, ...options].map((s) => (
-        <button
-          key={s.label}
-          type="button"
-          onClick={() => onPick(s.value)}
-          className={cn(
-            "flex shrink-0 items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground",
-            value === s.value && "border-foreground bg-foreground text-background hover:text-background",
-          )}
-        >
-          {loading(s.value) && <Loader2Icon className="size-3 animate-spin" />}
-          {s.label}
-        </button>
-      ))}
-    </div>
+    <Select
+      items={items}
+      value={value ?? ALL}
+      onValueChange={(v) => onChange(v === ALL || !v ? null : (v as string))}
+    >
+      <SelectTrigger aria-label={label} className="h-9 w-full sm:w-44">
+        {loading && <Loader2Icon className="size-3.5 animate-spin text-muted-foreground" />}
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {items.map((item) => (
+          <SelectItem key={item.value} value={item.value}>
+            {item.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   )
 }
