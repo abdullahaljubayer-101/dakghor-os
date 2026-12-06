@@ -4,7 +4,8 @@ import { Suspense } from "react"
 import { Skeleton } from "@/components/ui/skeleton"
 import { requireBusiness } from "@/lib/dal"
 
-import { SETTINGS_TABS, SettingsForms, type SettingsTab } from "./settings-forms"
+import { SettingsForms } from "./settings-forms"
+import { isSettingsTab, type SettingsTab } from "./settings-tabs"
 
 export const metadata: Metadata = { title: "Settings" }
 
@@ -32,7 +33,7 @@ export default function SettingsPage({ searchParams }: PageProps<"/settings">) {
 
 async function SettingsContent({ searchParams }: { searchParams: PageProps<"/settings">["searchParams"] }) {
   const { tab } = await searchParams
-  const initialTab: SettingsTab = SETTINGS_TABS.includes(tab as SettingsTab) ? (tab as SettingsTab) : "profile"
+  const initialTab: SettingsTab = isSettingsTab(tab) ? tab : "profile"
   const { supabase, user, business } = await requireBusiness()
   const { data: secrets } = await supabase
     .from("business_secrets")

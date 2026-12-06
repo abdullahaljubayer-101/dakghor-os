@@ -26,6 +26,7 @@ import {
   updatePasswordAction,
 } from "./actions"
 import { ImageUpload } from "./image-upload"
+import { isSettingsTab, SETTINGS_TABS, type SettingsTab } from "./settings-tabs"
 
 interface SettingsData {
   name: string
@@ -44,8 +45,7 @@ interface SettingsData {
   avatarUrl: string | null
 }
 
-export const SETTINGS_TABS = ["profile", "business", "integrations", "security"] as const
-export type SettingsTab = (typeof SETTINGS_TABS)[number]
+
 
 type Action = (prev: FormState, formData: FormData) => Promise<FormState>
 
@@ -143,11 +143,11 @@ const TAB_META: Record<SettingsTab, { label: string; icon: typeof UserIcon }> = 
 export function SettingsForms({ business, initialTab }: { business: SettingsData; initialTab: SettingsTab }) {
   const [tab, setTab] = useState<SettingsTab>(initialTab)
   function choose(value: unknown) {
-    if (!SETTINGS_TABS.includes(value as SettingsTab)) return
-    setTab(value as SettingsTab)
+    if (!isSettingsTab(value)) return
+    setTab(value)
     // Keep the tab in the address so a reload or a shared link opens it.
     const url = new URL(location.href)
-    url.searchParams.set("tab", value as string)
+    url.searchParams.set("tab", value)
     history.replaceState(null, "", url)
   }
 
