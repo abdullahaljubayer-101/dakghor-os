@@ -220,7 +220,7 @@ export function OrdersView({
               ? "Connect Shopify"
               : "Connect Steadfast"}{" "}
           in{" "}
-          <Link href="/settings" className="font-medium text-foreground underline underline-offset-4">
+          <Link href="/settings?tab=integrations" className="font-medium text-foreground underline underline-offset-4">
             Settings
           </Link>{" "}
           to fetch, send and sync orders.
@@ -331,6 +331,7 @@ export function OrdersView({
                 />
               </TableHead>
               <TableHead>Order ID</TableHead>
+              <TableHead>Date</TableHead>
               <TableHead>Consignment ID</TableHead>
               <TableHead>Full Name</TableHead>
               <TableHead>Phone Number</TableHead>
@@ -354,6 +355,9 @@ export function OrdersView({
                   <Link href={`/orders/${order.id}`} className="underline-offset-4 hover:underline">
                     {order.order_number}
                   </Link>
+                </TableCell>
+                <TableCell className={cn("whitespace-nowrap", struck(order))}>
+                  <OrderDate value={order.shopify_created_at} />
                 </TableCell>
                 <TableCell className={struck(order)}>
                   <ConsignmentLink id={order.steadfast_consignment_id} />
@@ -415,6 +419,7 @@ export function OrdersView({
                 <PrintButton order={order} company={company} />
               </div>
               <p className={cn("truncate text-sm", struck(order))}>{order.customer_name || "-"}</p>
+              <p className="text-xs text-muted-foreground">{orderDateTimeFmt.format(new Date(order.shopify_created_at))}</p>
               <div className="flex items-center justify-between gap-2">
                 <a href={`tel:${order.phone}`} className={cn("w-fit font-mono text-[13px] text-muted-foreground", struck(order))}>
                   {order.phone || "-"}
@@ -466,6 +471,29 @@ export function OrdersView({
         </div>
       )}
 
+    </div>
+  )
+}
+
+// When the customer placed the order (Shopify's createdAt), in Bangladesh time on every device.
+const orderDateFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Dhaka" })
+const orderTimeFmt = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Dhaka" })
+const orderDateTimeFmt = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+  timeZone: "Asia/Dhaka",
+})
+
+function OrderDate({ value }: { value: string }) {
+  const d = new Date(value)
+  return (
+    <div className="leading-tight">
+      <p className="text-sm">{orderDateFmt.format(d)}</p>
+      <p className="text-xs text-muted-foreground">{orderTimeFmt.format(d)}</p>
     </div>
   )
 }

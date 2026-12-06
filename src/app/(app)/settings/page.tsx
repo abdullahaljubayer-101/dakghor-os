@@ -4,16 +4,16 @@ import { Suspense } from "react"
 import { Skeleton } from "@/components/ui/skeleton"
 import { requireBusiness } from "@/lib/dal"
 
-import { SettingsForms } from "./settings-forms"
+import { SETTINGS_TABS, SettingsForms, type SettingsTab } from "./settings-forms"
 
 export const metadata: Metadata = { title: "Settings" }
 
-export default function SettingsPage() {
+export default function SettingsPage({ searchParams }: PageProps<"/settings">) {
   return (
-    <div className="mx-auto grid max-w-2xl gap-6">
+    <div className="mx-auto grid w-full max-w-5xl gap-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
-        <p className="text-sm text-muted-foreground">Your business, your account and your API connections.</p>
+        <p className="text-sm text-muted-foreground">Your profile, your business and your connections.</p>
       </div>
       <Suspense
         fallback={
@@ -24,13 +24,15 @@ export default function SettingsPage() {
           </div>
         }
       >
-        <SettingsContent />
+        <SettingsContent searchParams={searchParams} />
       </Suspense>
     </div>
   )
 }
 
-async function SettingsContent() {
+async function SettingsContent({ searchParams }: { searchParams: PageProps<"/settings">["searchParams"] }) {
+  const { tab } = await searchParams
+  const initialTab: SettingsTab = SETTINGS_TABS.includes(tab as SettingsTab) ? (tab as SettingsTab) : "profile"
   const { supabase, user, business } = await requireBusiness()
   const { data: secrets } = await supabase
     .from("business_secrets")
@@ -54,7 +56,10 @@ async function SettingsContent() {
         // Only whether a secret is saved is sent to the browser, never the secret itself.
         hasShopifySecret: Boolean(secrets?.shopify_client_secret),
         hasSteadfastKeys: Boolean(secrets?.steadfast_api_key && secrets?.steadfast_secret_key),
+        logoUrl: business.logo_url,
+        avatarUrl: business.owner_avatar_url,
       }}
+      initialTab={initialTab}
     />
   )
 }

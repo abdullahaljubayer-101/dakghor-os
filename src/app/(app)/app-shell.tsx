@@ -38,11 +38,14 @@ function subscribeCollapsed(listener: () => void) {
  */
 export function AppShell({
   brand,
+  mark,
   account,
   signOut,
   children,
 }: {
   brand: React.ReactNode
+  /** The square logo alone, for the collapsed sidebar. */
+  mark: React.ReactNode
   account: React.ReactNode
   /** Just the sign-out button, for the collapsed sidebar. */
   signOut: React.ReactNode
@@ -68,7 +71,7 @@ export function AppShell({
           collapsed ? "w-16" : "w-60",
         )}
       >
-        <SidebarBody collapsed={collapsed} brand={brand} account={collapsed ? signOut : account} />
+        <SidebarBody collapsed={collapsed} brand={collapsed ? mark : brand} account={collapsed ? signOut : account} />
         <div className={cn("border-t p-2", collapsed && "flex justify-center")}>
           <Button
             variant="ghost"
@@ -142,13 +145,7 @@ function SidebarBody({
   return (
     <>
       <div className={cn("flex h-16 items-center border-b px-4", collapsed && "justify-center px-0")}>
-        {collapsed ? (
-          <span className="grid size-8 place-items-center rounded-lg bg-foreground text-sm font-semibold text-background">
-            D
-          </span>
-        ) : (
-          brand
-        )}
+        {brand}
       </div>
       {/* The current path is request data, so the highlighted link streams in (cache components). */}
       <Suspense fallback={<NavList pathname={null} collapsed={collapsed} onNavigate={onNavigate} />}>

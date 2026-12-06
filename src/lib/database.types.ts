@@ -44,6 +44,8 @@ export type Database = {
           created_at: string
           id: string
           invoice_footer: string | null
+          logo_url: string | null
+          owner_avatar_url: string | null
           name: string
           owner_id: string
           owner_name: string
@@ -61,6 +63,8 @@ export type Database = {
           created_at?: string
           id?: string
           invoice_footer?: string | null
+          logo_url?: string | null
+          owner_avatar_url?: string | null
           name: string
           owner_id: string
           owner_name: string
@@ -78,6 +82,8 @@ export type Database = {
           created_at?: string
           id?: string
           invoice_footer?: string | null
+          logo_url?: string | null
+          owner_avatar_url?: string | null
           name?: string
           owner_id?: string
           owner_name?: string

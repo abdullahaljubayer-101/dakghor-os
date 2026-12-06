@@ -1,12 +1,21 @@
 "use client"
 
-import { CheckCircle2Icon, CircleDashedIcon, ExternalLinkIcon } from "lucide-react"
-import { useActionState, useEffect, useRef, type ReactNode } from "react"
+import {
+  BuildingIcon,
+  CheckCircle2Icon,
+  CircleDashedIcon,
+  ExternalLinkIcon,
+  Loader2Icon,
+  PlugIcon,
+  ShieldIcon,
+  UserIcon,
+} from "lucide-react"
+import { useActionState, useEffect, useRef, useState, type ReactNode } from "react"
 import { toast } from "sonner"
 
 import { FormError, FormField } from "@/components/form-field"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { FormState } from "@/lib/validation"
 
 import {
@@ -16,6 +25,7 @@ import {
   updateOwnerAction,
   updatePasswordAction,
 } from "./actions"
+import { ImageUpload } from "./image-upload"
 
 interface SettingsData {
   name: string
@@ -30,11 +40,42 @@ interface SettingsData {
   steadfastConnected: boolean
   hasShopifySecret: boolean
   hasSteadfastKeys: boolean
+  logoUrl: string | null
+  avatarUrl: string | null
 }
+
+export const SETTINGS_TABS = ["profile", "business", "integrations", "security"] as const
+export type SettingsTab = (typeof SETTINGS_TABS)[number]
 
 type Action = (prev: FormState, formData: FormData) => Promise<FormState>
 
-/** A card with its own form, inline errors and a success toast. */
+/** Title and description on the left, the form on the right (stacked on phones). */
+function Section({
+  title,
+  description,
+  badge,
+  children,
+}: {
+  title: string
+  description?: ReactNode
+  badge?: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <section className="grid gap-4 border-b py-8 first:pt-2 last:border-b-0 md:grid-cols-[minmax(0,15rem)_1fr] md:gap-10">
+      <div className="grid content-start gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="font-semibold">{title}</h2>
+          {badge}
+        </div>
+        {description && <div className="text-sm text-muted-foreground">{description}</div>}
+      </div>
+      <div className="min-w-0">{children}</div>
+    </section>
+  )
+}
+
+/** A section with its own form, inline errors and a success toast. */
 function SettingsCard({
   title,
   description,
@@ -63,26 +104,18 @@ function SettingsCard({
   }, [state, resetOnSuccess])
 
   return (
-    <Card>
-      <form ref={formRef} action={formAction} className="grid gap-6">
-        <CardHeader>
-          <div className="flex items-start justify-between gap-3">
-            <CardTitle>{title}</CardTitle>
-            {badge}
-          </div>
-          <CardDescription>{description}</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-4">
-          <FormError message={state.error} />
-          {children(state)}
-        </CardContent>
-        <CardFooter className="justify-end">
+    <Section title={title} description={description} badge={badge}>
+      <form ref={formRef} action={formAction} className="grid max-w-xl gap-4">
+        <FormError message={state.error} />
+        {children(state)}
+        <div className="flex justify-end pt-1">
           <Button type="submit" disabled={pending}>
+            {pending && <Loader2Icon className="animate-spin" />}
             {pending ? "Saving…" : submitLabel}
           </Button>
-        </CardFooter>
+        </div>
       </form>
-    </Card>
+    </Section>
   )
 }
 
@@ -100,98 +133,188 @@ function ConnectionBadge({ connected }: { connected: boolean }) {
   )
 }
 
-export function SettingsForms({ business }: { business: SettingsData }) {
+const TAB_META: Record<SettingsTab, { label: string; icon: typeof UserIcon }> = {
+  profile: { label: "Profile", icon: UserIcon },
+  business: { label: "Business", icon: BuildingIcon },
+  integrations: { label: "Integrations", icon: PlugIcon },
+  security: { label: "Security", icon: ShieldIcon },
+}
+
+export function SettingsForms({ business, initialTab }: { business: SettingsData; initialTab: SettingsTab }) {
+  const [tab, setTab] = useState<SettingsTab>(initialTab)
+  function choose(value: unknown) {
+    if (!SETTINGS_TABS.includes(value as SettingsTab)) return
+    setTab(value as SettingsTab)
+    // Keep the tab in the address so a reload or a shared link opens it.
+    const url = new URL(location.href)
+    url.searchParams.set("tab", value as string)
+    history.replaceState(null, "", url)
+  }
+
   return (
-    <div className="grid gap-6">
-      <SettingsCard
-        title="Business info"
-        description="The website and footer are printed on your invoices."
-        action={updateBusinessAction}
-        submitLabel="Save"
-      >
-        {(s) => (
-          <>
-            <FormField id="name" label="Company name" defaultValue={business.name} required maxLength={120} error={s.fieldErrors?.name} />
-            <FormField
-              id="website"
-              label="Website (optional)"
-              placeholder="e.g. lumpybumpy.shop"
-              defaultValue={business.website}
-              maxLength={200}
-              error={s.fieldErrors?.website}
-            />
-            <FormField
-              id="invoiceFooter"
-              label="Invoice footer (optional)"
-              placeholder="e.g. Thank you for shopping with us!"
-              defaultValue={business.invoiceFooter}
-              maxLength={200}
-              error={s.fieldErrors?.invoiceFooter}
-            />
-          </>
-        )}
-      </SettingsCard>
+    <Tabs value={tab} onValueChange={choose} className="gap-0">
+      <TabsList variant="line" className="h-auto w-full justify-start gap-4 overflow-x-auto border-b px-0 pb-0">
+        {SETTINGS_TABS.map((value) => {
+          const { label, icon: Icon } = TAB_META[value]
+          return (
+            <TabsTrigger
+              key={value}
+              value={value}
+              className="flex-none rounded-none border-0 border-b-2 border-transparent px-1 pb-2.5 data-active:border-foreground"
+            >
+              <Icon />
+              {label}
+            </TabsTrigger>
+          )
+        })}
+      </TabsList>
 
-      <SettingsCard
-        title="Owner info"
-        description="Changing your email sends confirmation links to both addresses."
-        action={updateOwnerAction}
-        submitLabel="Save"
-      >
-        {(s) => (
-          <>
-            <FormField
-              id="ownerName"
-              label="Your name"
-              defaultValue={business.ownerName}
-              required
-              maxLength={120}
-              error={s.fieldErrors?.ownerName}
-            />
-            <FormField
-              id="email"
-              label="Email"
-              type="email"
-              defaultValue={business.email}
-              required
-              error={s.fieldErrors?.email}
-              hint={business.pendingEmail ? `Waiting for confirmation of ${business.pendingEmail}.` : undefined}
-            />
-          </>
-        )}
-      </SettingsCard>
+      <TabsContent value="profile" className="pt-4">
+        <Section title="Profile picture" description="Shown next to your name in the sidebar.">
+          <ImageUpload
+            kind="avatar"
+            url={business.avatarUrl}
+            fallback={business.ownerName || business.email}
+            hint="PNG, JPG or WebP. It's cropped to a square."
+          />
+        </Section>
+        {ownerSection(business)}
+      </TabsContent>
 
-      <SettingsCard
-        title="Password"
-        description="Use at least 8 characters."
-        action={updatePasswordAction}
-        submitLabel="Change password"
-        resetOnSuccess
-      >
-        {(s) => (
-          <>
-            <FormField
-              id="password"
-              label="New password"
-              type="password"
-              autoComplete="new-password"
-              required
-              minLength={8}
-              maxLength={72}
-              error={s.fieldErrors?.password}
-            />
-            <FormField
-              id="confirmPassword"
-              label="Confirm new password"
-              type="password"
-              autoComplete="new-password"
-              required
-              error={s.fieldErrors?.confirmPassword}
-            />
-          </>
-        )}
-      </SettingsCard>
+      <TabsContent value="business" className="pt-4">
+        <Section title="Logo" description="Shown at the top of the sidebar and on the phone menu.">
+          <ImageUpload
+            kind="logo"
+            url={business.logoUrl}
+            fallback={business.name}
+            hint="PNG, JPG or WebP. A square logo looks best."
+          />
+        </Section>
+        {businessSection(business)}
+      </TabsContent>
 
+      <TabsContent value="integrations" className="pt-4">
+        {integrationSections(business)}
+      </TabsContent>
+
+      <TabsContent value="security" className="pt-4">
+        {passwordSection()}
+      </TabsContent>
+    </Tabs>
+  )
+}
+
+function businessSection(business: SettingsData) {
+  return (
+    <SettingsCard
+      title="Business info"
+      description="The website and footer are printed on your invoices."
+      action={updateBusinessAction}
+      submitLabel="Save"
+    >
+      {(s) => (
+        <>
+          <FormField
+            id="name"
+            label="Company name"
+            defaultValue={business.name}
+            required
+            maxLength={120}
+            error={s.fieldErrors?.name}
+          />
+          <FormField
+            id="website"
+            label="Website (optional)"
+            placeholder="e.g. lumpybumpy.shop"
+            defaultValue={business.website}
+            maxLength={200}
+            error={s.fieldErrors?.website}
+          />
+          <FormField
+            id="invoiceFooter"
+            label="Invoice footer (optional)"
+            placeholder="e.g. Thank you for shopping with us!"
+            defaultValue={business.invoiceFooter}
+            maxLength={200}
+            error={s.fieldErrors?.invoiceFooter}
+          />
+        </>
+      )}
+    </SettingsCard>
+  )
+}
+
+function ownerSection(business: SettingsData) {
+  return (
+    <SettingsCard
+      title="Your info"
+      description="Changing your email sends confirmation links to both addresses."
+      action={updateOwnerAction}
+      submitLabel="Save"
+    >
+      {(s) => (
+        <>
+          <FormField
+            id="ownerName"
+            label="Your name"
+            defaultValue={business.ownerName}
+            required
+            maxLength={120}
+            error={s.fieldErrors?.ownerName}
+          />
+          <FormField
+            id="email"
+            label="Email"
+            type="email"
+            defaultValue={business.email}
+            required
+            error={s.fieldErrors?.email}
+            hint={business.pendingEmail ? `Waiting for confirmation of ${business.pendingEmail}.` : undefined}
+          />
+        </>
+      )}
+    </SettingsCard>
+  )
+}
+
+function passwordSection() {
+  return (
+    <SettingsCard
+      title="Password"
+      description="Use at least 8 characters."
+      action={updatePasswordAction}
+      submitLabel="Change password"
+      resetOnSuccess
+    >
+      {(s) => (
+        <>
+          <FormField
+            id="password"
+            label="New password"
+            type="password"
+            autoComplete="new-password"
+            required
+            minLength={8}
+            maxLength={72}
+            error={s.fieldErrors?.password}
+          />
+          <FormField
+            id="confirmPassword"
+            label="Confirm new password"
+            type="password"
+            autoComplete="new-password"
+            required
+            error={s.fieldErrors?.confirmPassword}
+          />
+        </>
+      )}
+    </SettingsCard>
+  )
+}
+
+function integrationSections(business: SettingsData) {
+  return (
+    <>
       <SettingsCard
         title="Shopify"
         badge={<ConnectionBadge connected={business.shopifyConnected} />}
@@ -294,6 +417,6 @@ export function SettingsForms({ business }: { business: SettingsData }) {
           </>
         )}
       </SettingsCard>
-    </div>
+    </>
   )
 }

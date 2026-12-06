@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next"
 import { Geist, Geist_Mono } from "next/font/google"
 
+import { ErrorReporter } from "@/components/error-reporter"
 import { Toaster } from "@/components/ui/sonner"
 
 import "./globals.css"
@@ -26,6 +27,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full bg-background text-foreground">
         {children}
         <Toaster position="top-center" richColors closeButton />
+        <ErrorReporter />
       </body>
     </html>
   )

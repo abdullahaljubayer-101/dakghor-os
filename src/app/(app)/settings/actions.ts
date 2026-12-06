@@ -168,3 +168,65 @@ export async function saveSteadfastAction(_prev: FormState, formData: FormData):
   refresh()
   return { success: `Connected to Steadfast. Current balance: Tk ${balance.toLocaleString("en-US")}.` }
 }
+
+// ---------- Profile picture and business logo ----------
+
+const BRANDING_BUCKET = "branding"
+const IMAGE_TYPES: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" }
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024
+const brandingKind = z.enum(["logo", "avatar"])
+const brandingColumn = { logo: "logo_url", avatar: "owner_avatar_url" } as const
+
+/** The storage path inside the bucket, from a public URL we created. */
+function brandingPath(url: string | null): string | null {
+  const marker = `/object/public/${BRANDING_BUCKET}/`
+  const i = url?.indexOf(marker) ?? -1
+  return url && i >= 0 ? decodeURIComponent(url.slice(i + marker.length)) : null
+}
+
+export type BrandingResult = { ok: true; url: string | null; message: string } | { ok: false; message: string }
+
+/** Saves a new business logo or profile picture (already resized in the browser). */
+export async function uploadBrandingAction(kind: string, formData: FormData): Promise<BrandingResult> {
+  const which = brandingKind.safeParse(kind)
+  if (!which.success) return { ok: false, message: "Unknown image." }
+  const file = formData.get("file")
+  if (!(file instanceof File) || file.size === 0) return { ok: false, message: "Choose an image first." }
+  const ext = IMAGE_TYPES[file.type]
+  if (!ext) return { ok: false, message: "Use a PNG, JPG or WebP image." }
+  if (file.size > MAX_IMAGE_BYTES) return { ok: false, message: "That image is too big. Use one under 2 MB." }
+
+  const ctx = await requireBusiness()
+  const column = brandingColumn[which.data]
+  const path = `${ctx.business.id}/${which.data}-${Date.now()}.${ext}`
+  const bucket = ctx.supabase.storage.from(BRANDING_BUCKET)
+  const { error: uploadError } = await bucket.upload(path, file, { contentType: file.type, cacheControl: "31536000" })
+  if (uploadError) return { ok: false, message: `Could not upload: ${uploadError.message}` }
+  const url = bucket.getPublicUrl(path).data.publicUrl
+
+  const change = which.data === "logo" ? { logo_url: url } : { owner_avatar_url: url }
+  const { error } = await ctx.supabase.from("businesses").update(change).eq("id", ctx.business.id)
+  if (error) {
+    await bucket.remove([path])
+    return { ok: false, message: error.message }
+  }
+  // Each upload gets a new file name (so browsers never show a cached old picture); drop the old one.
+  const old = brandingPath(ctx.business[column])
+  if (old) await bucket.remove([old])
+  refresh()
+  return { ok: true, url, message: which.data === "logo" ? "Logo updated." : "Profile picture updated." }
+}
+
+export async function removeBrandingAction(kind: string): Promise<BrandingResult> {
+  const which = brandingKind.safeParse(kind)
+  if (!which.success) return { ok: false, message: "Unknown image." }
+  const ctx = await requireBusiness()
+  const column = brandingColumn[which.data]
+  const old = brandingPath(ctx.business[column])
+  const change = which.data === "logo" ? { logo_url: null } : { owner_avatar_url: null }
+  const { error } = await ctx.supabase.from("businesses").update(change).eq("id", ctx.business.id)
+  if (error) return { ok: false, message: error.message }
+  if (old) await ctx.supabase.storage.from(BRANDING_BUCKET).remove([old])
+  refresh()
+  return { ok: true, url: null, message: which.data === "logo" ? "Logo removed." : "Profile picture removed." }
+}

@@ -2,12 +2,16 @@ import "server-only"
 
 import { redirect } from "next/navigation"
 import { connection } from "next/server"
+import { cache } from "react"
 
 import { decryptSecret } from "@/lib/crypto"
 import { createClient } from "@/lib/supabase/server"
 
-/** The signed-in user and their business. Redirects to /login when signed out. */
-export async function requireBusiness() {
+/**
+ * The signed-in user and their business. Redirects to /login when signed out. Cached for the request,
+ * so the layout (logo, name, account) and the page share one lookup.
+ */
+export const requireBusiness = cache(async function requireBusiness() {
   // Session data is per request: tell Next.js not to try to prerender anything below this point.
   await connection()
   const supabase = await createClient()
@@ -23,7 +27,7 @@ export async function requireBusiness() {
   if (error || !business) throw new Error("Could not load your business. Please sign in again.")
 
   return { supabase, user, business }
-}
+})
 
 export type SessionContext = Awaited<ReturnType<typeof requireBusiness>>
 

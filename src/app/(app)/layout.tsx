@@ -3,7 +3,7 @@ import { Suspense } from "react"
 import { PrinterProvider } from "@/components/printer/printer-provider"
 import { Skeleton } from "@/components/ui/skeleton"
 
-import { AccountBlock, Brand, BusinessName, SignOutButton } from "./app-nav"
+import { AccountBlock, Brand, BrandMark, BusinessName, LogoSquare, SignOutButton } from "./app-nav"
 import { AppShell } from "./app-shell"
 
 export default function AppLayout({ children }: LayoutProps<"/">) {
@@ -12,6 +12,11 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
       <AppShell
         brand={
           <Brand
+            mark={
+              <Suspense fallback={<LogoSquare />}>
+                <BrandMark />
+              </Suspense>
+            }
             businessName={
               <Suspense fallback={<Skeleton className="mt-0.5 h-3 w-20" />}>
                 <BusinessName />
@@ -22,6 +27,11 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
         account={
           <Suspense fallback={<Skeleton className="h-11 w-full" />}>
             <AccountBlock />
+          </Suspense>
+        }
+        mark={
+          <Suspense fallback={<LogoSquare />}>
+            <BrandMark />
           </Suspense>
         }
         signOut={<SignOutButton />}

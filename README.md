@@ -16,7 +16,8 @@ I run an online shop, and every day I was copying orders from Shopify into Stead
 - ✉️ Customer emails come in from Shopify and go to Steadfast with the parcel.
 - ✅ Bulk update payment status (Unpaid, Paid (bKash), Paid (COD)) and order status (Pending, Hold, Processing, Complete, Cancelled). Setting Complete or Cancelled updates Shopify too.
 - 💳 Payment status follows Shopify too: cancelled orders become Voided (never paid) or Refunded (paid), and partly refunded orders show Partially refunded. Picking Voided or Refunded cancels the order in Shopify, which voids or refunds it and emails the customer. Filter the list by order status and payment status.
-- ⚙️ Settings for business info, owner info, password, and the Shopify and Steadfast API keys.
+- ⚙️ Settings in four tabs: Profile (your photo, name, email), Business (logo, name, website, invoice footer), Integrations (Shopify and Steadfast keys) and Security (password). Your photo and logo show in the sidebar.
+- 📅 The orders list shows when each order was placed (from Shopify, in Bangladesh time).
 - 📱 Works on phones too.
 
 ## 🧰 Tech stack
