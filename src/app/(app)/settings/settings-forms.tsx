@@ -3,6 +3,9 @@
 import {
   BuildingIcon,
   CheckCircle2Icon,
+  CheckIcon,
+  ChevronDownIcon,
+  CopyIcon,
   CircleDashedIcon,
   ExternalLinkIcon,
   Loader2Icon,
@@ -10,7 +13,7 @@ import {
   ShieldIcon,
   UserIcon,
 } from "lucide-react"
-import { useActionState, useEffect, useRef, useState, type ReactNode } from "react"
+import { useActionState, useEffect, useRef, useState, useTransition, type ReactNode } from "react"
 import { toast } from "sonner"
 
 import { FormError, FormField } from "@/components/form-field"
@@ -21,6 +24,7 @@ import type { FormState } from "@/lib/validation"
 import {
   saveShopifyAction,
   saveSteadfastAction,
+  sendPasswordResetAction,
   updateBusinessAction,
   updateOwnerAction,
   updatePasswordAction,
@@ -45,8 +49,6 @@ interface SettingsData {
   avatarUrl: string | null
 }
 
-
-
 type Action = (prev: FormState, formData: FormData) => Promise<FormState>
 
 /** Title and description on the left, the form on the right (stacked on phones). */
@@ -63,7 +65,7 @@ function Section({
 }) {
   return (
     <section className="grid gap-4 border-b py-8 first:pt-2 last:border-b-0 md:grid-cols-[minmax(0,15rem)_1fr] md:gap-10">
-      <div className="grid content-start gap-1.5">
+      <div className="grid min-w-0 content-start gap-1.5 [overflow-wrap:anywhere]">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="font-semibold">{title}</h2>
           {badge}
@@ -83,6 +85,8 @@ function SettingsCard({
   submitLabel,
   badge,
   resetOnSuccess,
+  intro,
+  footer,
   children,
 }: {
   title: string
@@ -91,6 +95,10 @@ function SettingsCard({
   submitLabel: string
   badge?: ReactNode
   resetOnSuccess?: boolean
+  /** Shown above the fields, e.g. setup steps. */
+  intro?: ReactNode
+  /** Shown left of the save button. */
+  footer?: ReactNode
   children: (state: FormState) => ReactNode
 }) {
   const [state, formAction, pending] = useActionState(action, {})
@@ -106,9 +114,11 @@ function SettingsCard({
   return (
     <Section title={title} description={description} badge={badge}>
       <form ref={formRef} action={formAction} className="grid max-w-xl gap-4">
+        {intro}
         <FormError message={state.error} />
         {children(state)}
-        <div className="flex justify-end pt-1">
+        <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
+          {footer && <div className="mr-auto">{footer}</div>}
           <Button type="submit" disabled={pending}>
             {pending && <Loader2Icon className="animate-spin" />}
             {pending ? "Saving…" : submitLabel}
@@ -198,7 +208,7 @@ export function SettingsForms({ business, initialTab }: { business: SettingsData
       </TabsContent>
 
       <TabsContent value="security" className="pt-4">
-        {passwordSection()}
+        {passwordSection(business.email)}
       </TabsContent>
     </Tabs>
   )
@@ -277,17 +287,26 @@ function ownerSection(business: SettingsData) {
   )
 }
 
-function passwordSection() {
+function passwordSection(email: string) {
   return (
     <SettingsCard
       title="Password"
-      description="Use at least 8 characters."
+      description="To change it, enter your current password first. Forgot it? We'll email you a link to set a new one."
       action={updatePasswordAction}
       submitLabel="Change password"
       resetOnSuccess
+      footer={<ForgotCurrentPassword email={email} />}
     >
       {(s) => (
         <>
+          <FormField
+            id="currentPassword"
+            label="Current password"
+            type="password"
+            autoComplete="current-password"
+            required
+            error={s.fieldErrors?.currentPassword}
+          />
           <FormField
             id="password"
             label="New password"
@@ -296,6 +315,7 @@ function passwordSection() {
             required
             minLength={8}
             maxLength={72}
+            hint="At least 8 characters."
             error={s.fieldErrors?.password}
           />
           <FormField
@@ -312,40 +332,130 @@ function passwordSection() {
   )
 }
 
+function ForgotCurrentPassword({ email }: { email: string }) {
+  const [pending, start] = useTransition()
+  return (
+    <button
+      type="button"
+      disabled={pending}
+      className="inline-flex items-center gap-1.5 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline disabled:opacity-60"
+      onClick={() =>
+        start(async () => {
+          const result = await sendPasswordResetAction()
+          if (result.ok) toast.success(result.message, { duration: 10000 })
+          else toast.error(result.message)
+        })
+      }
+      title={`Sends a reset link to ${email}`}
+    >
+      {pending && <Loader2Icon className="size-3.5 animate-spin" />}
+      Forgot your current password?
+    </button>
+  )
+}
+
+/** The permissions the Shopify app needs, in the comma-separated form the Dev Dashboard expects. */
+const SHOPIFY_SCOPES =
+  "read_orders,read_all_orders,write_orders,read_order_edits,write_order_edits,read_fulfillments,write_fulfillments,read_merchant_managed_fulfillment_orders,write_merchant_managed_fulfillment_orders"
+
+function ExternalLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex items-center gap-0.5 font-medium text-foreground underline underline-offset-4"
+    >
+      {children}
+      <ExternalLinkIcon className="size-3" />
+    </a>
+  )
+}
+
+/** Numbered setup steps, folded away once the integration is connected. */
+function SetupSteps({ connected, children }: { connected: boolean; children: ReactNode }) {
+  return (
+    <details open={!connected} className="group rounded-lg border bg-muted/30 text-sm">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 font-medium [&::-webkit-details-marker]:hidden">
+        {connected ? "How to connect again" : "How to connect, step by step"}
+        <ChevronDownIcon className="size-4 text-muted-foreground transition-transform group-open:rotate-180" />
+      </summary>
+      <ol className="grid list-decimal gap-2.5 border-t px-4 py-3 pl-9 text-muted-foreground marker:text-foreground">
+        {children}
+      </ol>
+    </details>
+  )
+}
+
+function CopyBox({ value }: { value: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <div className="mt-2 flex items-start gap-2 rounded-md border bg-background p-2">
+      <code className="min-w-0 flex-1 text-xs leading-relaxed break-all text-foreground">{value}</code>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={async () => {
+          await navigator.clipboard.writeText(value)
+          setCopied(true)
+          setTimeout(() => setCopied(false), 2000)
+        }}
+      >
+        {copied ? <CheckIcon /> : <CopyIcon />}
+        {copied ? "Copied" : "Copy"}
+      </Button>
+    </div>
+  )
+}
+
 function integrationSections(business: SettingsData) {
   return (
     <>
       <SettingsCard
         title="Shopify"
         badge={<ConnectionBadge connected={business.shopifyConnected} />}
-        description={
-          <>
-            From your app in the Shopify Dev Dashboard (Settings → Credentials). The app needs the scopes{" "}
-            <code className="text-xs">
-              read_orders, read_all_orders, write_orders, write_order_edits, read_fulfillments, write_fulfillments,
-              read_merchant_managed_fulfillment_orders, write_merchant_managed_fulfillment_orders
-            </code>{" "}
-            and protected customer data (name, email, phone, address).{" "}
-            <a
-              href="https://shopify.dev/docs/apps/build/authentication-authorization/client-credentials-grant"
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-0.5 underline underline-offset-4"
-            >
-              Guide
-              <ExternalLinkIcon className="size-3" />
-            </a>
-          </>
-        }
+        description="Lets DakghorOS bring in your orders and keep them up to date in Shopify: delivery, discounts, payment and cancellations."
         action={saveShopifyAction}
-        submitLabel={business.shopifyConnected ? "Save and test" : "Connect"}
+        submitLabel={business.shopifyConnected ? "Save and test" : "Connect Shopify"}
         resetOnSuccess={false}
+        intro={
+          <SetupSteps connected={business.shopifyConnected}>
+            <li>
+              Go to the <ExternalLink href="https://dev.shopify.com/dashboard">Shopify Dev Dashboard</ExternalLink> and
+              log in with the account that owns your store.
+            </li>
+            <li>
+              Click <b className="text-foreground">Apps</b>, then <b className="text-foreground">Create app</b>. Name it
+              &ldquo;DakghorOS&rdquo;.
+            </li>
+            <li>
+              In the app&apos;s <b className="text-foreground">Scopes</b> box, paste this list, then click{" "}
+              <b className="text-foreground">Release</b>:
+              <CopyBox value={SHOPIFY_SCOPES} />
+            </li>
+            <li>
+              Install it on your store: in your Shopify admin open <b className="text-foreground">Settings → Apps</b>,
+              open DakghorOS and approve it. If Shopify asks to share customer details (name, email, phone, address),
+              allow it, because DakghorOS needs them to send parcels.
+            </li>
+            <li>
+              Back in the Dev Dashboard, open the app&apos;s <b className="text-foreground">Settings</b>. Copy the{" "}
+              <b className="text-foreground">Client ID</b> and <b className="text-foreground">Client secret</b> into the
+              boxes below.
+            </li>
+            <li>
+              Your store address is the one ending in <b className="text-foreground">.myshopify.com</b> (Shopify admin →
+              Settings → Domains). Then click <b className="text-foreground">Connect Shopify</b>.
+            </li>
+          </SetupSteps>
+        }
       >
         {(s) => (
           <>
             <FormField
               id="storeDomain"
-              label="Store domain"
+              label="Store address"
               placeholder="yourstore.myshopify.com"
               defaultValue={business.shopifyStoreDomain}
               required
@@ -362,7 +472,7 @@ function integrationSections(business: SettingsData) {
             />
             <FormField
               id="clientSecret"
-              label="Client Secret"
+              label="Client secret"
               type="password"
               autoComplete="off"
               placeholder={business.hasShopifySecret ? "Saved. Leave empty to keep it." : ""}
@@ -376,23 +486,25 @@ function integrationSections(business: SettingsData) {
       <SettingsCard
         title="Steadfast"
         badge={<ConnectionBadge connected={business.steadfastConnected} />}
-        description={
-          <>
-            From your Steadfast merchant dashboard →{" "}
-            <a
-              href="https://steadfast.com.bd/user/api"
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-0.5 underline underline-offset-4"
-            >
-              API
-              <ExternalLinkIcon className="size-3" />
-            </a>
-            . Keys are encrypted before they are saved.
-          </>
-        }
+        description="Lets DakghorOS book parcels, track deliveries and read your payouts. Your keys are locked (encrypted) before they're saved."
         action={saveSteadfastAction}
-        submitLabel={business.steadfastConnected ? "Save and test" : "Connect"}
+        submitLabel={business.steadfastConnected ? "Save and test" : "Connect Steadfast"}
+        intro={
+          <SetupSteps connected={business.steadfastConnected}>
+            <li>
+              Log in to your{" "}
+              <ExternalLink href="https://steadfast.com.bd/login">Steadfast merchant account</ExternalLink>.
+            </li>
+            <li>
+              Open the <ExternalLink href="https://steadfast.com.bd/user/api">API page</ExternalLink> (Settings → API).
+              If there are no keys yet, click the button to create them.
+            </li>
+            <li>
+              Copy the <b className="text-foreground">API Key</b> and the <b className="text-foreground">Secret Key</b>{" "}
+              into the boxes below, then click <b className="text-foreground">Connect Steadfast</b>.
+            </li>
+          </SetupSteps>
+        }
       >
         {(s) => (
           <>

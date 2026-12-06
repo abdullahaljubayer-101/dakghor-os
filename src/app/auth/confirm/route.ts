@@ -19,8 +19,17 @@ export async function GET(request: NextRequest) {
   }
 
   // Supabase sends expired or reused links back here with an error description.
+  if (searchParams.get("error_description") && next === "/reset-password") {
+    return NextResponse.redirect(new URL("/forgot-password?expired=1", origin))
+  }
   if (searchParams.get("error_description")) {
     return toLogin("That link is invalid or has expired. Log in, or use \"Send the link again\".")
+  }
+
+  const isReset = next === "/reset-password"
+  const resetFailed = () => {
+    const url = new URL("/forgot-password?expired=1", origin)
+    return NextResponse.redirect(url)
   }
 
   const supabase = await createClient()
@@ -29,6 +38,8 @@ export async function GET(request: NextRequest) {
     if (error) return toLogin("That link is invalid or has expired. Log in, or use \"Send the link again\".")
   } else if (code) {
     const { error } = await supabase.auth.exchangeCodeForSession(code)
+    // A reset link only works in the browser that asked for it (and only once): send them to ask again.
+    if (error && isReset) return resetFailed()
     // Supabase already confirmed the email before redirecting here. Signing in automatically only works in the
     // browser that registered, so on another device we just ask for a normal log in.
     if (error) return toLogin("Your email is confirmed. Log in to continue.", "notice")

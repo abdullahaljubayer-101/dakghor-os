@@ -5,6 +5,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 
 import { AccountBlock, Brand, BrandMark, BusinessName, LogoSquare, SignOutButton } from "./app-nav"
 import { AppShell } from "./app-shell"
+import { NoticeToast } from "./notice-toast"
 
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
@@ -37,6 +38,9 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
         signOut={<SignOutButton />}
       >
         {children}
+        <Suspense>
+          <NoticeToast />
+        </Suspense>
       </AppShell>
     </PrinterProvider>
   )

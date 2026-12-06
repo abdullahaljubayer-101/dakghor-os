@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server"
 
 import type { Database } from "@/lib/database.types"
 
-const PUBLIC_PATHS = ["/login", "/register", "/check-email", "/auth"]
+const PUBLIC_PATHS = ["/login", "/register", "/check-email", "/auth", "/forgot-password"]
 
 /** Refreshes the Supabase session cookie and redirects signed-out visitors to the login page. */
 export async function updateSession(request: NextRequest) {

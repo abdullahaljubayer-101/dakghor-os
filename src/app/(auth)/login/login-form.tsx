@@ -39,6 +39,12 @@ export function LoginForm() {
             required
             error={state.fieldErrors?.password}
           />
+          <Link
+            href="/forgot-password"
+            className="-mt-2 justify-self-end text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+          >
+            Forgot password?
+          </Link>
           <Button type="submit" size="lg" className="h-10" disabled={pending}>
             {pending ? "Logging in…" : "Log in"}
           </Button>

@@ -2,6 +2,7 @@
 
 import { headers } from "next/headers"
 import { refresh } from "next/cache"
+import { createClient as createSupabaseClient } from "@supabase/supabase-js"
 import { z } from "zod"
 
 import { encryptSecret } from "@/lib/crypto"
@@ -75,16 +76,58 @@ export async function updateOwnerAction(_prev: FormState, formData: FormData): P
 // ---------- Password ----------
 
 const passwordFormSchema = z
-  .object({ password: passwordSchema, confirmPassword: z.string() })
+  .object({
+    currentPassword: z.string().min(1, "Enter your current password."),
+    password: passwordSchema,
+    confirmPassword: z.string(),
+  })
   .refine((v) => v.password === v.confirmPassword, { path: ["confirmPassword"], message: "Passwords do not match." })
+  .refine((v) => v.password !== v.currentPassword, {
+    path: ["password"],
+    message: "Use a different password from your current one.",
+  })
+
+/** True when `password` is the account's current password. Uses a throwaway client so the session is untouched. */
+async function passwordMatches(email: string, password: string): Promise<boolean> {
+  const check = createSupabaseClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  })
+  const { error } = await check.auth.signInWithPassword({ email, password })
+  if (error) return false
+  await check.auth.signOut({ scope: "local" })
+  return true
+}
 
 export async function updatePasswordAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const parsed = passwordFormSchema.safeParse(Object.fromEntries(formData))
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) }
   const ctx = await requireBusiness()
+  if (!ctx.user.email || !(await passwordMatches(ctx.user.email, parsed.data.currentPassword))) {
+    return { fieldErrors: { currentPassword: "That's not your current password." } }
+  }
   const { error } = await ctx.supabase.auth.updateUser({ password: parsed.data.password })
   if (error) return { error: error.message }
   return { success: "Password changed." }
+}
+
+/** "Forgot your current password?" from Settings: emails a reset link to the signed-in account. */
+export async function sendPasswordResetAction(): Promise<{ ok: boolean; message: string }> {
+  const ctx = await requireBusiness()
+  if (!ctx.user.email) return { ok: false, message: "Your account has no email address." }
+  const h = await headers()
+  const host = h.get("x-forwarded-host") ?? h.get("host")
+  const proto = h.get("x-forwarded-proto") ?? "https"
+  const { error } = await ctx.supabase.auth.resetPasswordForEmail(ctx.user.email, {
+    redirectTo: `${proto}://${host}/auth/confirm?next=/reset-password`,
+  })
+  if (error) {
+    return {
+      ok: false,
+      message:
+        error.status === 429 ? "Too many emails were sent just now. Wait a few minutes, then try again." : error.message,
+    }
+  }
+  return { ok: true, message: `We emailed a link to ${ctx.user.email}. Open it in this browser to set a new password.` }
 }
 
 // ---------- Shopify ----------
