@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Settings" }
 
 export default function SettingsPage({ searchParams }: PageProps<"/settings">) {
   return (
-    <div className="mx-auto grid w-full max-w-5xl gap-6">
+    <div className="mx-auto grid w-full max-w-5xl min-w-0 grid-cols-1 gap-6 [&>*]:min-w-0">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
         <p className="text-sm text-muted-foreground">Your profile, your business and your connections.</p>

@@ -162,8 +162,12 @@ export function SettingsForms({ business, initialTab }: { business: SettingsData
   }
 
   return (
-    <Tabs value={tab} onValueChange={choose} className="gap-0">
-      <TabsList variant="line" className="h-auto w-full justify-start gap-4 overflow-x-auto border-b px-0 pb-0">
+    <Tabs value={tab} onValueChange={choose} className="min-w-0 gap-0">
+      {/* On phones the tab row scrolls sideways instead of widening the page (which made iOS zoom in). */}
+      <TabsList
+        variant="line"
+        className="h-auto w-full max-w-full min-w-0 justify-start gap-4 overflow-x-auto overflow-y-hidden border-b px-0 pb-0 [scrollbar-width:none]"
+      >
         {SETTINGS_TABS.map((value) => {
           const { label, icon: Icon } = TAB_META[value]
           return (
