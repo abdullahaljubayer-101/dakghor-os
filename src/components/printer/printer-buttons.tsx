@@ -7,7 +7,7 @@ import { useState, useTransition } from "react"
 import { markPrintedAction } from "@/app/(app)/orders/actions"
 import { Button } from "@/components/ui/button"
 import type { OrderRow } from "@/lib/database.types"
-import { codAmount, orderItems } from "@/lib/orders"
+import { courierCodAmount, orderItems } from "@/lib/orders"
 import type { InvoiceCompany, InvoiceData } from "@/lib/printer/render"
 
 import { usePrinter } from "./printer-provider"
@@ -43,7 +43,7 @@ export function invoiceFromOrder(order: OrderRow): InvoiceData {
     trackingCode: order.steadfast_tracking_code ?? "",
     recipientName: order.customer_name,
     recipientPhone: order.phone,
-    cod: codAmount(order),
+    cod: courierCodAmount(order),
     items: orderItems(order).map((i) => ({
       name: i.name,
       qty: i.quantity,

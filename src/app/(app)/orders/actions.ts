@@ -33,7 +33,7 @@ import {
   type SteadfastParcel,
 } from "@/lib/integrations/steadfast"
 import {
-  codAmount,
+  courierCodAmount,
   DELIVERY_OPTIONS,
   formatTaka,
   isOrderStatus,
@@ -140,6 +140,7 @@ export async function fetchOrdersAction(): Promise<ActionResult> {
         city: o.city,
         shipping_title: o.shippingTitle,
         delivery_charge: o.deliveryCharge,
+        shopify_discount: o.shopifyDiscount,
         email: o.email,
         customer_note: o.customerNote,
         total_amount: o.total,
@@ -241,7 +242,7 @@ export async function sendToSteadfastAction(orderIds: string[]): Promise<ActionR
         recipient_name: order.customer_name.slice(0, 100),
         recipient_phone: phone,
         recipient_address: address.slice(0, 490),
-        cod_amount: codAmount(order),
+        cod_amount: courierCodAmount(order),
         recipient_email: order.email || undefined,
         note: itemsNote(orderItems(order)).slice(0, 480) || undefined,
       },

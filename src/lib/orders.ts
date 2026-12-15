@@ -73,6 +73,31 @@ export function codAmount(order: Pick<OrderRow, "payment_status" | "total_amount
   return order.payment_status === "unpaid" ? Number(order.total_amount) : 0
 }
 
+/** True when the order got any discount: from Shopify (codes, automatic, free delivery) or given in DakghorOS. */
+export function hasDiscount(
+  order: Pick<OrderRow, "discount" | "shopify_discount" | "shipping_title">,
+): boolean {
+  return Number(order.discount) > 0 || Number(order.shopify_discount) > 0 || order.shipping_title === FREE_DELIVERY
+}
+
+/** Rounds up to the next multiple of 5 (432 → 435, 1588.8 → 1590, 1250 stays 1250). */
+export function roundUpTo5(amount: number): number {
+  // Work in paisa so float noise (e.g. 1588.8000000001) can't push an exact multiple up a step.
+  const paisa = Math.round(amount * 100)
+  return (Math.ceil(paisa / 500) * 500) / 100
+}
+
+/**
+ * What the courier collects (Steadfast COD, and the printed sticker): the COD, rounded up to a multiple of 5
+ * when the order had a discount. DakghorOS and Shopify keep the exact total.
+ */
+export function courierCodAmount(
+  order: Pick<OrderRow, "payment_status" | "total_amount" | "discount" | "shopify_discount" | "shipping_title">,
+): number {
+  const cod = codAmount(order)
+  return cod > 0 && hasDiscount(order) ? roundUpTo5(cod) : cod
+}
+
 /** The parcel's page in the Steadfast merchant panel. */
 export const steadfastConsignmentUrl = (id: number) => `https://steadfast.com.bd/user/consignment/${id}`
 

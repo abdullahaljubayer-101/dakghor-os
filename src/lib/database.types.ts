@@ -118,6 +118,7 @@ export type Database = {
           phone: string
           sent_to_steadfast_at: string | null
           shipping_title: string | null
+          shopify_discount: number
           shopify_created_at: string
           shopify_order_id: number
           steadfast_checked_at: string | null
@@ -146,6 +147,7 @@ export type Database = {
           phone?: string
           sent_to_steadfast_at?: string | null
           shipping_title?: string | null
+          shopify_discount?: number
           shopify_created_at: string
           shopify_order_id: number
           steadfast_checked_at?: string | null
@@ -174,6 +176,7 @@ export type Database = {
           phone?: string
           sent_to_steadfast_at?: string | null
           shipping_title?: string | null
+          shopify_discount?: number
           shopify_created_at?: string
           shopify_order_id?: number
           steadfast_checked_at?: string | null
