@@ -40,12 +40,15 @@ export function orderItems(order: Pick<OrderRow, "items">): OrderItem[] {
   return Array.isArray(order.items) ? (order.items as unknown as OrderItem[]) : []
 }
 
-/** Bangladeshi mobile numbers in Steadfast's format: 11 digits starting 01. Returns null if it can't be made valid. */
+/**
+ * Bangladeshi mobile numbers in Steadfast's format: 11 digits starting 01. Accepts the ways customers type them:
+ * with 880 / +880 / 00880, with an extra 0 after the country code (+88001...), without the first 0, with spaces
+ * or dashes, and in Bangla digits. Returns null if it can't be made valid.
+ */
 export function normalizeBdPhone(raw: string | null | undefined): string | null {
-  let digits = (raw ?? "").replace(/\D/g, "")
-  if (digits.startsWith("880")) digits = digits.slice(2) // 8801XXXXXXXXX -> 01XXXXXXXXX
-  else if (digits.length === 10 && digits.startsWith("1")) digits = "0" + digits
-  return /^01\d{9}$/.test(digits) ? digits : null
+  const digits = (raw ?? "").replace(/[০-৯]/g, (d) => String(d.charCodeAt(0) - 0x09e6)).replace(/\D/g, "")
+  const match = /^(?:0*880)?0*(1\d{9})$/.exec(digits)
+  return match ? `0${match[1]}` : null
 }
 
 export const FREE_DELIVERY = "Free Delivery"

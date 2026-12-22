@@ -305,7 +305,9 @@ async function orderState(creds: ShopifyCredentials, token: string, shopifyOrder
 }
 
 function userErrors(errors: { message: string }[] | undefined) {
-  if (errors?.length) throw new ShopifyError(errors.map((e) => e.message).join("; "))
+  if (!errors?.length) return
+  const text = errors.map((e) => e.message).join("; ")
+  throw new ShopifyError(/[.!?]$/.test(text) ? text : `${text}.`)
 }
 
 export interface Tracking {
@@ -393,6 +395,28 @@ export async function cancelOrder(
 ): Promise<PaymentStatus | null> {
   const state = await orderState(creds, token, shopifyOrderId)
   if (state.cancelledAt) return refundStatus(state.displayFinancialStatus)
+
+  // Shopify won't cancel an order that is "In progress" (what Send sets), and for unpaid orders it doesn't even
+  // say so: the cancel job just ends without cancelling. Move those back to open first.
+  const reopened = state.fulfillmentOrders.nodes.filter((f) => f.status === "IN_PROGRESS").map((f) => f.id)
+  try {
+    for (const id of reopened) await openFulfillmentOrder(creds, token, id)
+    return await runCancel(creds, token, shopifyOrderId, staffNote)
+  } catch (e) {
+    // Not cancelled after all: put "In progress" back so Shopify still matches DakghorOS.
+    const now = await orderState(creds, token, shopifyOrderId).catch(() => null)
+    if (now?.cancelledAt) return refundStatus(now.displayFinancialStatus)
+    for (const id of reopened) await reportFulfillmentProgress(creds, token, id).catch(() => {})
+    throw e
+  }
+}
+
+async function runCancel(
+  creds: ShopifyCredentials,
+  token: string,
+  shopifyOrderId: number,
+  staffNote: string,
+): Promise<PaymentStatus | null> {
   const data = await graphql<{
     orderCancel: { job: { id: string; done: boolean } | null; orderCancelUserErrors: { message: string }[] }
   }>(
@@ -419,12 +443,12 @@ export async function cancelOrder(
 
   // Cancelling runs as a background job in Shopify. Wait briefly so we only report success once it's done,
   // and hand back the payment status it ends on (Voided when nothing was paid, Refunded when it was).
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 15; i++) {
     const after = await orderState(creds, token, shopifyOrderId)
     if (after.cancelledAt) return refundStatus(after.displayFinancialStatus)
     await new Promise((r) => setTimeout(r, 1000))
   }
-  throw new ShopifyError("Shopify accepted the cancellation but hasn't finished it yet. Check the order in Shopify.")
+  throw new ShopifyError("Shopify took the cancel request but didn't cancel the order. Open it in Shopify to see why.")
 }
 
 // ---------- Hold / in progress / paid ----------
@@ -488,36 +512,43 @@ export async function setFulfillmentStage(
   await releaseOurHolds(creds, token, state)
   const fresh = await orderState(creds, token, shopifyOrderId)
   for (const fo of fresh.fulfillmentOrders.nodes) {
-    if (stage === "processing" && fo.status === "OPEN") {
-      const data = await graphql<{ fulfillmentOrderReportProgress: { userErrors: { message: string }[] } }>(
-        creds,
-        token,
-        /* GraphQL */ `
-          mutation Progress($id: ID!) {
-            fulfillmentOrderReportProgress(id: $id, progressReport: { reasonNotes: "Booked in Steadfast" }) {
-              userErrors { message }
-            }
-          }
-        `,
-        { id: fo.id },
-      )
-      userErrors(data.fulfillmentOrderReportProgress.userErrors)
-    } else if (stage === "pending" && fo.status === "IN_PROGRESS") {
-      const data = await graphql<{ fulfillmentOrderOpen: { userErrors: { message: string }[] } }>(
-        creds,
-        token,
-        /* GraphQL */ `
-          mutation Open($id: ID!) {
-            fulfillmentOrderOpen(id: $id) {
-              userErrors { message }
-            }
-          }
-        `,
-        { id: fo.id },
-      )
-      userErrors(data.fulfillmentOrderOpen.userErrors)
-    }
+    if (stage === "processing" && fo.status === "OPEN") await reportFulfillmentProgress(creds, token, fo.id)
+    else if (stage === "pending" && fo.status === "IN_PROGRESS") await openFulfillmentOrder(creds, token, fo.id)
   }
+}
+
+/** Marks a fulfillment order "In progress". */
+async function reportFulfillmentProgress(creds: ShopifyCredentials, token: string, id: string) {
+  const data = await graphql<{ fulfillmentOrderReportProgress: { userErrors: { message: string }[] } }>(
+    creds,
+    token,
+    /* GraphQL */ `
+      mutation Progress($id: ID!) {
+        fulfillmentOrderReportProgress(id: $id, progressReport: { reasonNotes: "Booked in Steadfast" }) {
+          userErrors { message }
+        }
+      }
+    `,
+    { id },
+  )
+  userErrors(data.fulfillmentOrderReportProgress.userErrors)
+}
+
+/** Takes a fulfillment order from "In progress" back to open ("Unfulfilled"). */
+async function openFulfillmentOrder(creds: ShopifyCredentials, token: string, id: string) {
+  const data = await graphql<{ fulfillmentOrderOpen: { userErrors: { message: string }[] } }>(
+    creds,
+    token,
+    /* GraphQL */ `
+      mutation Open($id: ID!) {
+        fulfillmentOrderOpen(id: $id) {
+          userErrors { message }
+        }
+      }
+    `,
+    { id },
+  )
+  userErrors(data.fulfillmentOrderOpen.userErrors)
 }
 
 /** Records the outstanding balance as paid in Shopify. Does nothing if Shopify already shows it Paid. */
