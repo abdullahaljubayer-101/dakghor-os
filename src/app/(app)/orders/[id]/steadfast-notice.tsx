@@ -6,6 +6,7 @@ import { useTransition } from "react"
 import { showResult } from "@/components/action-result"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { steadfastConsignmentUrl } from "@/lib/orders"
+import { cn } from "@/lib/utils"
 
 import { steadfastUpdatedAction } from "../edit-actions"
 
@@ -39,7 +40,7 @@ export function SteadfastNotice({
             href={steadfastConsignmentUrl(consignmentId)}
             target="_blank"
             rel="noreferrer"
-            className={buttonVariants({ variant: "outline", size: "sm" })}
+            className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
           >
             Open in Steadfast
           </a>

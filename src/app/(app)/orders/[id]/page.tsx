@@ -11,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { requireBusiness } from "@/lib/dal"
 import { formatTaka, orderEditable, orderItems, steadfastChanges, steadfastConsignmentUrl } from "@/lib/orders"
+import { cn } from "@/lib/utils"
 
 import { ReceiveReturn } from "../../inventory/returns/receive-return"
 import { CustomerDialog } from "./customer-dialog"
@@ -111,7 +112,7 @@ async function OrderDetail({ params }: { params: PageProps<"/orders/[id]">["para
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle>Items</CardTitle>
             {orderEditable(order) && order.shopify_order_id !== null && (
-              <Link href={`/orders/${order.id}/edit`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+              <Link href={`/orders/${order.id}/edit`} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
                 <PencilIcon />
                 Edit
               </Link>

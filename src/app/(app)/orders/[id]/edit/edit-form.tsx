@@ -9,6 +9,7 @@ import { showResult } from "@/components/action-result"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import type { EditableOrder } from "@/lib/integrations/shopify-orders"
+import { cn } from "@/lib/utils"
 
 import { editOrderAction } from "../../edit-actions"
 import type { SellProduct } from "../../load-products"
@@ -113,7 +114,7 @@ export function EditForm({
         {booked && " The parcel is already booked, so change its COD in Steadfast too."}
       </p>
       <div className="flex justify-end gap-2">
-        <Link href={`/orders/${orderId}`} className={buttonVariants({ variant: "outline" })}>
+        <Link href={`/orders/${orderId}`} className={cn(buttonVariants({ variant: "outline" }))}>
           Cancel
         </Link>
         <Button type="submit" disabled={pending || !valid}>

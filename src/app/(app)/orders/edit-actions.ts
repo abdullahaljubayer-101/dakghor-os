@@ -21,6 +21,7 @@ import {
 } from "@/lib/integrations/shopify-orders"
 import {
   bookingDetails,
+  courierCodAmount,
   DELIVERY_OPTIONS,
   deliveryOption,
   formatTaka,
@@ -331,7 +332,7 @@ export async function addBkashPaymentAction(id: string, amount: number): Promise
     if (!creds) return fail(NOT_CONNECTED)
     await takePayment(ctx, creds, await getAccessToken(creds), order, amount)
     refresh()
-    return { ok: true, message: amount === due ? `${order.order_number} is now fully paid by bKash.` : `Saved. The rider collects the other ${formatTaka(due - amount)}.` }
+    return { ok: true, message: amount === due ? `${order.order_number} is now fully paid by bKash.` : `Saved. The rider collects the other ${formatTaka(courierCodAmount({ ...order, bkash_paid: Number(order.bkash_paid) + amount }))}.` }
   } catch (e) {
     return fail(errorMessage(e))
   }

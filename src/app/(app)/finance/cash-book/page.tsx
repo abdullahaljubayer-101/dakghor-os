@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { requireBusiness } from "@/lib/dal"
 import { entryChange, isEntryKind } from "@/lib/finance"
 import { loadFunds } from "@/lib/finance-data"
+import { cn } from "@/lib/utils"
 
 import { AddEntryButton } from "../entry-dialog"
 import { EntryList } from "../entry-list"
@@ -91,12 +92,12 @@ async function CashBookContent({ searchParams }: { searchParams: PageProps<"/fin
       {total > PAGE_SIZE && (
         <nav className="flex items-center justify-end gap-2" aria-label="Pages">
           {page > 1 && (
-            <Link href={pageHref(page - 1)} className={buttonVariants({ variant: "outline", size: "sm" })}>
+            <Link href={pageHref(page - 1)} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
               Newer
             </Link>
           )}
           {page * PAGE_SIZE < total && (
-            <Link href={pageHref(page + 1)} className={buttonVariants({ variant: "outline", size: "sm" })}>
+            <Link href={pageHref(page + 1)} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
               Older
             </Link>
           )}

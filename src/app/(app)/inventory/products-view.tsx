@@ -15,6 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import type { ProductListRow } from "@/lib/database.types"
 import { productName } from "@/lib/inventory"
 import { formatTaka } from "@/lib/orders"
+import { cn } from "@/lib/utils"
 
 import { setProductsStatusAction, syncProductsAction } from "./actions"
 import { StockBadge } from "./stock-badge"
@@ -213,12 +214,12 @@ export function ProductsView({
           </p>
           <div className="flex gap-2">
             {page > 1 && (
-              <Link href={href({ page: String(page - 1) })} className={buttonVariants({ variant: "outline", size: "sm" })}>
+              <Link href={href({ page: String(page - 1) })} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
                 Previous
               </Link>
             )}
             {page * pageSize < total && (
-              <Link href={href({ page: String(page + 1) })} className={buttonVariants({ variant: "outline", size: "sm" })}>
+              <Link href={href({ page: String(page + 1) })} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
                 Next
               </Link>
             )}

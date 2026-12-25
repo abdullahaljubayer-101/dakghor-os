@@ -31,7 +31,7 @@ export function CustomerFields({ value, onChange }: { value: CustomerInput; onCh
           className="w-full rounded-lg border border-input bg-transparent px-2.5 py-1.5 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
         />
       </div>
-      <div className="grid gap-1.5">
+      <div className="grid content-start gap-1.5">
         <Label htmlFor="customer-city">City</Label>
         <Input {...field("city")} maxLength={80} autoComplete="off" />
       </div>

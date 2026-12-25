@@ -68,12 +68,12 @@ async function History({ searchParams }: { searchParams: PageProps<"/inventory/h
       {(count ?? 0) > PAGE_SIZE && (
         <nav className="flex justify-end gap-2" aria-label="Pages">
           {page > 1 && (
-            <Link href={href(kind, page - 1)} className={buttonVariants({ variant: "outline", size: "sm" })}>
+            <Link href={href(kind, page - 1)} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
               Newer
             </Link>
           )}
           {page * PAGE_SIZE < (count ?? 0) && (
-            <Link href={href(kind, page + 1)} className={buttonVariants({ variant: "outline", size: "sm" })}>
+            <Link href={href(kind, page + 1)} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
               Older
             </Link>
           )}

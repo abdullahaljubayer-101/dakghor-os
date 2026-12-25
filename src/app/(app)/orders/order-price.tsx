@@ -116,7 +116,7 @@ export function OrderPrice({
         <Row label="Delivery" value={charge ? formatTaka(charge) : "Free"} />
         {discount > 0 && <Row label="Discount" value={`− ${formatTaka(discount)}`} />}
         <Row label="Order total" value={formatTaka(total)} strong />
-        {bkashPaid > 0 && <Row label="Paid by bKash" value={`− ${formatTaka(Math.min(bkashPaid, total))}`} />}
+        {bkashPaid > 0 && <Row label="Paid by bKash" value={`− ${formatTaka(bkashPaid)}`} />}
         <Row label="Rider collects (COD)" value={formatTaka(cod)} muted />
         {bkashPaid > total && <Row label="To send back by bKash" value={formatTaka(round2(bkashPaid - total))} strong />}
         {total === 0 && products > 0 && <p className="text-xs text-muted-foreground">Tk 0 orders count as PR, so the product cost goes to Marketing &amp; PR.</p>}
