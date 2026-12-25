@@ -46,7 +46,7 @@ async function SettingsContent({ searchParams }: { searchParams: PageProps<"/set
       .select("id, job, ok, message, file, file_bytes, finished_at")
       .eq("business_id", business.id)
       .order("finished_at", { ascending: false })
-      .limit(60), // two jobs a night, so 30 days
+      .limit(90), // two jobs a night, plus the payout checks that found something
   ])
 
   return (

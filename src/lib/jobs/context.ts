@@ -27,7 +27,7 @@ export async function jobContext(): Promise<BusinessContext> {
 /** Notes what a job did, so Settings can show it. */
 export async function recordRun(
   ctx: BusinessContext,
-  run: { job: "backup" | "shopify"; ok: boolean; message: string; file?: string; file_bytes?: number },
+  run: { job: "backup" | "shopify" | "payouts"; ok: boolean; message: string; file?: string; file_bytes?: number },
 ) {
   const { error } = await ctx.supabase.from("job_runs").insert({ business_id: ctx.business.id, ...run })
   if (error) console.error("[job] could not save the run", error)

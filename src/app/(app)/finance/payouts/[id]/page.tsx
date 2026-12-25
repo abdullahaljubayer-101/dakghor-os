@@ -22,11 +22,11 @@ export default function PayoutPage({ params }: PageProps<"/finance/payouts/[id]"
   return (
     <div className="grid gap-6">
       <Link
-        href="/finance"
+        href="/finance/payouts"
         className="flex w-fit items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
       >
         <ArrowLeftIcon className="size-4" />
-        Finance
+        All payouts
       </Link>
       <Suspense fallback={<Skeleton className="h-96 w-full rounded-xl" />}>
         <PayoutDetail params={params} />
@@ -96,6 +96,8 @@ async function PayoutDetail({ params }: { params: PageProps<"/finance/payouts/[i
               <TableHead className="hidden md:table-cell">Customer</TableHead>
               <TableHead>Parcel</TableHead>
               <TableHead className="text-right">COD</TableHead>
+              <TableHead className="hidden text-right sm:table-cell">Delivery</TableHead>
+              <TableHead className="hidden text-right sm:table-cell">COD charge</TableHead>
               <TableHead className="hidden pr-4 lg:table-cell">In DakghorOS</TableHead>
             </TableRow>
           </TableHeader>
@@ -141,6 +143,12 @@ async function PayoutDetail({ params }: { params: PageProps<"/finance/payouts/[i
                 >
                   {formatTaka(Number(item.cod_amount))}
                 </TableCell>
+                <TableCell className="hidden text-right text-muted-foreground tabular-nums sm:table-cell">
+                  −{formatTaka(Number(item.delivery_charge))}
+                </TableCell>
+                <TableCell className="hidden text-right text-muted-foreground tabular-nums sm:table-cell">
+                  −{formatTaka(Number(item.cod_charge))}
+                </TableCell>
                 <TableCell className="hidden pr-4 lg:table-cell">
                   {item.orders ? (
                     <div className="flex gap-1.5">
@@ -155,6 +163,10 @@ async function PayoutDetail({ params }: { params: PageProps<"/finance/payouts/[i
             ))}
           </TableBody>
         </Table>
+        <p className="border-t px-4 py-3 text-xs text-muted-foreground">
+          Steadfast only gives the total charges of a payout, so each parcel&apos;s share is worked out from its area and
+          value. Together they add up to exactly what Steadfast charged.
+        </p>
       </section>
     </>
   )

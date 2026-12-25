@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import type { OrderRow } from "@/lib/database.types"
-import { codAmount, DELIVERY_OPTIONS, formatTaka, itemsSubtotal, pricingEditable } from "@/lib/orders"
+import { codAmount, DELIVERY_OPTIONS, deliveryOption, formatTaka, itemsSubtotal, pricingEditable } from "@/lib/orders"
 
 import { updatePricingAction } from "../actions"
 
@@ -19,9 +19,7 @@ const ROUND_STEPS = [10, 50, 100]
 export function OrderAmounts({ order }: { order: OrderRow }) {
   const subtotal = itemsSubtotal(order)
   const editable = pricingEditable(order)
-  const savedDelivery = DELIVERY_OPTIONS.some((o) => o.title === order.shipping_title)
-    ? order.shipping_title!
-    : DELIVERY_OPTIONS[0].title
+  const savedDelivery = deliveryOption(order).title
 
   const [editing, setEditing] = useState(false)
   const [delivery, setDelivery] = useState<string>(savedDelivery)

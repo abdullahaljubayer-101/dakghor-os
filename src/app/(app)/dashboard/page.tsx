@@ -90,7 +90,7 @@ async function DashboardContent() {
               ? `${lastPayout.payment_id} · ${lastPayout.paid_at ? dateFmt.format(new Date(lastPayout.paid_at)) : ""}`
               : "Run Sync Order Status to load payouts"
           }
-          href={lastPayout ? `/finance/payouts/${lastPayout.id}` : "/finance"}
+          href={lastPayout ? `/finance/payouts/${lastPayout.id}` : "/finance/payouts"}
           tone="positive"
         />
       </section>
@@ -113,7 +113,7 @@ async function DashboardContent() {
           icon={WalletIcon}
           value={formatTaka(sum(receivedThisMonth, (p) => p.received))}
           note={`${plural(receivedThisMonth.length, "Steadfast payout")}`}
-          href="/finance"
+          href="/finance/payouts"
           tone="positive"
         />
       </section>
@@ -146,7 +146,7 @@ async function DashboardContent() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle>Recent payouts</CardTitle>
-            <Link href="/finance" className="text-sm text-muted-foreground underline-offset-4 hover:underline">
+            <Link href="/finance/payouts" className="text-sm text-muted-foreground underline-offset-4 hover:underline">
               View all
             </Link>
           </CardHeader>

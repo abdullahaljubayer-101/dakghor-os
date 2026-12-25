@@ -13,6 +13,7 @@ import { formatTaka, orderItems, steadfastConsignmentUrl } from "@/lib/orders"
 
 import { OrderAmounts } from "./order-amounts"
 import { OrderControls } from "./order-controls"
+import { OrderMoney } from "./order-money"
 
 export const metadata: Metadata = { title: "Order" }
 
@@ -44,7 +45,10 @@ async function OrderDetail({ params }: { params: PageProps<"/orders/[id]">["para
   if (!z.uuid().safeParse(id).success) notFound()
 
   const { supabase, business } = await requireBusiness()
-  const { data: order } = await supabase.from("orders").select("*").eq("id", id).maybeSingle()
+  const [{ data: order }, { data: money }] = await Promise.all([
+    supabase.from("orders").select("*").eq("id", id).maybeSingle(),
+    supabase.from("order_money").select("*").eq("order_id", id).maybeSingle(),
+  ])
   if (!order) notFound()
 
   const items = orderItems(order)
@@ -116,6 +120,8 @@ async function OrderDetail({ params }: { params: PageProps<"/orders/[id]">["para
 
       <div className="grid gap-4">
         <OrderControls order={order} company={company} steadfastConnected={business.steadfast_connected} />
+
+        {money && <OrderMoney money={money} />}
 
         <Card>
           <CardHeader>

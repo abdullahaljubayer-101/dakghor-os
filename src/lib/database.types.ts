@@ -142,6 +142,8 @@ export type Database = {
       }
       orders: {
         Row: {
+          delivered_at: string | null
+          product_cost: number | null
           address: string
           business_id: string
           city: string
@@ -172,6 +174,8 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          delivered_at?: string | null
+          product_cost?: number | null
           address?: string
           business_id: string
           city?: string
@@ -202,6 +206,8 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          delivered_at?: string | null
+          product_cost?: number | null
           address?: string
           business_id?: string
           city?: string
@@ -241,6 +247,70 @@ export type Database = {
           },
         ]
       }
+      finance_accounts: {
+        Row: { id: string; business_id: string; name: string; opening_balance: number; position: number }
+        Insert: { id?: string; business_id: string; name: string; opening_balance?: number; position?: number }
+        Update: Partial<Database["public"]["Tables"]["finance_accounts"]["Insert"]>
+        Relationships: []
+      }
+      finance_settings: {
+        Row: {
+          business_id: string
+          starts_on: string
+          opening_reserve: number
+          partners: string[]
+          payout_account_id: string | null
+          bkash_account_id: string | null
+        }
+        Insert: {
+          business_id: string
+          starts_on: string
+          opening_reserve?: number
+          partners?: string[]
+          payout_account_id?: string | null
+          bkash_account_id?: string | null
+        }
+        Update: Partial<Database["public"]["Tables"]["finance_settings"]["Insert"]>
+        Relationships: []
+      }
+      finance_entries: {
+        Row: {
+          id: string
+          business_id: string
+          entry_date: string
+          kind: string
+          amount: number
+          account_id: string | null
+          to_account_id: string | null
+          category: string | null
+          person: string | null
+          product_cost: number | null
+          order_id: string | null
+          payout_id: string | null
+          note: string | null
+          auto: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          business_id: string
+          entry_date: string
+          kind: string
+          amount: number
+          account_id?: string | null
+          to_account_id?: string | null
+          category?: string | null
+          person?: string | null
+          product_cost?: number | null
+          order_id?: string | null
+          payout_id?: string | null
+          note?: string | null
+          auto?: boolean
+        }
+        Update: Partial<Database["public"]["Tables"]["finance_entries"]["Insert"]>
+        Relationships: []
+      }
       steadfast_payouts: {
         Row: {
           business_id: string
@@ -278,6 +348,8 @@ export type Database = {
       steadfast_payout_items: {
         Row: {
           business_id: string
+          delivery_charge: number
+          cod_charge: number
           cod_amount: number
           consignment_id: number
           delivery_status: string
@@ -288,6 +360,8 @@ export type Database = {
         }
         Insert: {
           business_id: string
+          delivery_charge?: number
+          cod_charge?: number
           cod_amount?: number
           consignment_id: number
           delivery_status: string
@@ -315,12 +389,62 @@ export type Database = {
         ]
       }
     }
-    Views: { [_ in never]: never }
+    Views: {
+      order_money: {
+        Row: {
+          order_id: string
+          business_id: string
+          order_number: string
+          delivered: boolean
+          in_payout: boolean
+          money_date: string
+          collected: number
+          delivery_fee: number
+          cod_fee: number
+          cost: number | null
+          received: number
+          profit: number
+        }
+        Relationships: []
+      }
+      finance_order_months: {
+        Row: {
+          business_id: string
+          month: string
+          delivered: number
+          returned: number
+          collected: number
+          delivery_fee: number
+          cod_fee: number
+          cost: number
+          missing_cost: number
+        }
+        Relationships: []
+      }
+      finance_entry_months: {
+        Row: {
+          business_id: string
+          month: string
+          kind: string
+          category: string | null
+          person: string | null
+          entries: number
+          amount: number
+          product_cost: number
+        }
+        Relationships: []
+      }
+      finance_balances: {
+        Row: { id: string; business_id: string; name: string; position: number; balance: number }
+        Relationships: []
+      }
+    }
     Functions: {
       backup_tables: {
         Args: never
         Returns: { table_name: string; key_column: string; row_count: number }[]
       }
+      split_payout_charges: { Args: { payout: string }; Returns: undefined }
     }
     Enums: {
       order_status: "pending" | "hold" | "processing" | "complete" | "cancelled"
@@ -337,3 +461,8 @@ export type PaymentStatus = Database["public"]["Enums"]["payment_status"]
 export type PayoutRow = Database["public"]["Tables"]["steadfast_payouts"]["Row"]
 export type PayoutItemRow = Database["public"]["Tables"]["steadfast_payout_items"]["Row"]
 export type JobRunRow = Database["public"]["Tables"]["job_runs"]["Row"]
+export type FinanceEntryRow = Database["public"]["Tables"]["finance_entries"]["Row"]
+export type FinanceSettingsRow = Database["public"]["Tables"]["finance_settings"]["Row"]
+export type OrderMonthRow = Database["public"]["Views"]["finance_order_months"]["Row"]
+export type EntryMonthRow = Database["public"]["Views"]["finance_entry_months"]["Row"]
+export type OrderMoneyRow = Database["public"]["Views"]["order_money"]["Row"]

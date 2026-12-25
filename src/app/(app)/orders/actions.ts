@@ -11,8 +11,9 @@ import {
   type ShopifyCredentials,
 } from "@/lib/dal"
 import type { OrderRow, OrderStatus, PaymentStatus } from "@/lib/database.types"
+import { eachLimit } from "@/lib/each-limit"
 import { importNewOrders } from "@/lib/order-import"
-import { syncPayouts } from "@/lib/payouts"
+import { saveConsignmentIds, syncPayouts } from "@/lib/payouts"
 import {
   cancelOrder,
   editDeliveryAndDiscount,
@@ -29,19 +30,18 @@ import {
   getPaidConsignments,
   SteadfastAuthError,
   SteadfastError,
-  type PaidConsignment,
   type SteadfastParcel,
 } from "@/lib/integrations/steadfast"
 import {
   courierCodAmount,
   DELIVERY_OPTIONS,
+  deliveryOption,
   formatTaka,
   isOrderStatus,
   isPaid,
   isPaymentStatus,
   itemsNote,
   itemsSubtotal,
-  LIVE_SOURCES,
   normalizeBdPhone,
   orderItems,
   orderLabel,
@@ -68,57 +68,10 @@ function errorMessage(e: unknown): string {
 
 // ---------- Shared helpers ----------
 
-/** Runs `fn` over `items` with at most `limit` in flight. */
-async function eachLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<void>) {
-  let next = 0
-  await Promise.all(
-    Array.from({ length: Math.min(limit, items.length) }, async () => {
-      while (next < items.length) await fn(items[next++])
-    }),
-  )
-}
-
 /** One Shopify token per action, fetched only when an order actually needs a Shopify update. */
 function shopifySession(creds: ShopifyCredentials) {
   let token: Promise<string> | null = null
   return () => (token ??= getAccessToken(creds))
-}
-
-/** Fills in consignment IDs (and tracking codes) for orders that don't have one yet, matched by invoice. */
-async function saveConsignmentIds(ctx: SessionContext, consignments: PaidConsignment[]): Promise<number> {
-  if (!consignments.length) return 0
-  const byInvoice = new Map(consignments.map((c) => [c.invoice, c]))
-  const missing: { id: string; order_number: string; steadfast_tracking_code: string | null }[] = []
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await ctx.supabase
-      .from("orders")
-      .select("id, order_number, steadfast_tracking_code")
-      .eq("business_id", ctx.business.id)
-      // Old website and sheet orders can have the same number as a Shopify order, but were never Steadfast's.
-      .in("source", LIVE_SOURCES)
-      .is("steadfast_consignment_id", null)
-      .range(from, from + 999)
-    if (error) throw error
-    missing.push(...data)
-    if (data.length < 1000) break
-  }
-  let saved = 0
-  await eachLimit(
-    missing.filter((o) => byInvoice.has(o.order_number)),
-    10,
-    async (o) => {
-      const c = byInvoice.get(o.order_number)!
-      const { error } = await ctx.supabase
-        .from("orders")
-        .update({
-          steadfast_consignment_id: c.consignmentId,
-          steadfast_tracking_code: o.steadfast_tracking_code ?? c.trackingCode,
-        })
-        .eq("id", o.id)
-      if (!error) saved++
-    },
-  )
-  return saved
 }
 
 // ---------- Fetch orders from Shopify ----------
@@ -424,10 +377,6 @@ export async function syncOrderStatusAction(): Promise<ActionResult> {
     try {
       const payouts = await syncPayouts(ctx, sfCreds, shopCreds, token)
       problems.push(...payouts.problems)
-      await saveConsignmentIds(
-        ctx,
-        payouts.parcels.map((p) => ({ consignmentId: p.consignmentId, invoice: p.invoice, trackingCode: null })),
-      )
       const n = payouts.paidOrders.length
       paymentNote =
         ` Payments: ${payouts.newPayouts} new payout${payouts.newPayouts === 1 ? "" : "s"}` +
@@ -611,12 +560,15 @@ export async function updatePricingAction(input: {
   }
 
   const charge = DELIVERY_OPTIONS.find((o) => o.title === delivery)!.charge
+  // Same option as before: keep Shopify's own name for it, so only the discount changes there.
+  const sameOption = deliveryOption(order).title === delivery && Number(order.delivery_charge) === charge
+  const title = (sameOption && order.shipping_title) || delivery
   const subtotal = itemsSubtotal(order)
   const total = subtotal + charge - discount
   if (total < 0) return fail(`The discount can be at most ${formatTaka(subtotal + charge)}.`)
 
   const unchanged =
-    order.shipping_title === delivery && Number(order.delivery_charge) === charge && Number(order.discount) === discount
+    order.shipping_title === title && Number(order.delivery_charge) === charge && Number(order.discount) === discount
   if (unchanged) return { ok: true, message: "Nothing changed." }
 
   // Shopify first (emailing the customer the updated order); if it refuses, nothing changes here either.
@@ -624,7 +576,7 @@ export async function updatePricingAction(input: {
   if (!creds) return fail("Connect Shopify in Settings first: delivery and discount changes are also made in Shopify.")
   try {
     await editDeliveryAndDiscount(creds, await getAccessToken(creds), order.shopify_order_id, {
-      deliveryTitle: delivery,
+      deliveryTitle: title,
       deliveryCharge: charge,
       discount,
       expectedTotal: total,
@@ -635,7 +587,7 @@ export async function updatePricingAction(input: {
 
   const { error: saveError } = await ctx.supabase
     .from("orders")
-    .update({ shipping_title: delivery, delivery_charge: charge, discount, total_amount: total })
+    .update({ shipping_title: title, delivery_charge: charge, discount, total_amount: total })
     .eq("id", order.id)
   if (saveError) return fail(errorMessage(saveError))
   refresh()

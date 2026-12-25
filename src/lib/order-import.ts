@@ -1,5 +1,6 @@
 import "server-only"
 
+import { trySaveProductCosts } from "@/lib/costs"
 import type { BusinessContext, ShopifyCredentials } from "@/lib/dal"
 import type { OrderRow, OrderStatus } from "@/lib/database.types"
 import { fetchOrder, fetchOrdersSince, type FetchedOrder } from "@/lib/integrations/shopify"
@@ -51,6 +52,7 @@ export async function importNewOrders(
         .eq("id", ctx.business.id)
       if (error) throw error
     })
+    await trySaveProductCosts(ctx, creds)
     return { added }
   } catch (error) {
     return { added, error }
@@ -70,6 +72,7 @@ export async function importShopifyOrder(
   const order = await fetchOrder(creds, shopifyOrderId)
   if (!order) return
   const added = await addOrders(ctx, [order])
+  if (added) await trySaveProductCosts(ctx, creds, shopifyOrderId)
   if (added || !order.cancelled) return
   const { error } = await ctx.supabase
     .from("orders")

@@ -298,6 +298,52 @@ export async function fetchOrder(creds: ShopifyCredentials, shopifyOrderId: numb
 /** Shopify calls DakghorOS on these. A cancelled order must not be packed and sent. */
 const WEBHOOK_TOPICS = ["ORDERS_CREATE", "ORDERS_CANCELLED"] as const
 
+/**
+ * What each order's products cost, from the "Cost per item" of the products in Shopify. Null when an item has no
+ * cost there, or its product was deleted. Needs the read_products and read_inventory scopes.
+ */
+export async function fetchProductCosts(
+  creds: ShopifyCredentials,
+  token: string,
+  shopifyOrderIds: number[],
+): Promise<Map<number, number | null>> {
+  const data = await graphql<{
+    nodes: ({
+      legacyResourceId: string
+      lineItems: {
+        pageInfo: { hasNextPage: boolean }
+        nodes: { currentQuantity: number; variant: { inventoryItem: { unitCost: { amount: string } | null } } | null }[]
+      }
+    } | null)[]
+  }>(
+    creds,
+    token,
+    `query Costs($ids: [ID!]!) {
+      nodes(ids: $ids) {
+        ... on Order {
+          legacyResourceId
+          lineItems(first: 50) {
+            pageInfo { hasNextPage }
+            nodes { currentQuantity variant { inventoryItem { unitCost { amount } } } }
+          }
+        }
+      }
+    }`,
+    { ids: shopifyOrderIds.map(orderGid) },
+  )
+  const costs = new Map<number, number | null>()
+  for (const order of data.nodes) {
+    if (!order) continue
+    const items = order.lineItems.nodes.filter((i) => i.currentQuantity > 0)
+    const known = !order.lineItems.pageInfo.hasNextPage && items.every((i) => i.variant?.inventoryItem.unitCost)
+    costs.set(
+      Number(order.legacyResourceId),
+      known ? items.reduce((sum, i) => sum + i.currentQuantity * Number(i.variant!.inventoryItem.unitCost!.amount), 0) : null,
+    )
+  }
+  return costs
+}
+
 /** Makes sure Shopify calls `uri` on every topic above. Returns the topics that had to be added. */
 export async function ensureWebhooks(creds: ShopifyCredentials, uri: string): Promise<string[]> {
   const token = await getAccessToken(creds)

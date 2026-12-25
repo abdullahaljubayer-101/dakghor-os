@@ -61,6 +61,24 @@ export const DELIVERY_OPTIONS = [
   { title: FREE_DELIVERY, charge: 0 },
 ] as const
 
+/**
+ * Which of the options an order has. Shopify's names change ("Inside Dhaka (1-2 days)", "Dhaka Sub Area - Savar..."),
+ * so this goes by what the name says, then by the charge.
+ */
+export function deliveryOption(order: Pick<OrderRow, "shipping_title" | "delivery_charge">) {
+  const title = (order.shipping_title ?? "").toLowerCase()
+  const byName = title.includes("sub area")
+    ? DELIVERY_OPTIONS[1]
+    : title.startsWith("inside")
+      ? DELIVERY_OPTIONS[0]
+      : title.startsWith("outside")
+        ? DELIVERY_OPTIONS[2]
+        : null
+  const charge = Number(order.delivery_charge)
+  if (byName && byName.charge === charge) return byName
+  return DELIVERY_OPTIONS.find((o) => o.charge === charge) ?? byName ?? DELIVERY_OPTIONS[0]
+}
+
 /** Items after Shopify's own discounts: the total without delivery and without your discount. */
 export function itemsSubtotal(order: Pick<OrderRow, "total_amount" | "delivery_charge" | "discount">): number {
   return Number(order.total_amount) - Number(order.delivery_charge) + Number(order.discount)
@@ -80,7 +98,7 @@ export function codAmount(order: Pick<OrderRow, "payment_status" | "total_amount
 export function hasDiscount(
   order: Pick<OrderRow, "discount" | "shopify_discount" | "shipping_title">,
 ): boolean {
-  return Number(order.discount) > 0 || Number(order.shopify_discount) > 0 || order.shipping_title === FREE_DELIVERY
+  return Number(order.discount) > 0 || Number(order.shopify_discount) > 0 || /^free/i.test(order.shipping_title ?? "")
 }
 
 /** Rounds up to the next multiple of 5 (432 → 435, 1588.8 → 1590, 1250 stays 1250). */
