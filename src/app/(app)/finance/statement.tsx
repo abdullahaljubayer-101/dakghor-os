@@ -14,7 +14,7 @@ export function ReportNotes({ report, startsOn }: { report: MonthReport; startsO
     report.incomplete &&
       `The cash book starts on ${formatDay(startsOn)}. Earlier expenses aren't in DakghorOS yet, so this month's net profit is too high.`,
     report.missingCost > 0 &&
-      `${report.missingCost} order${report.missingCost === 1 ? " has" : "s have"} no product cost, so the profit is too high. Add "Cost per item" to the products in Shopify.`,
+      `${report.missingCost} order${report.missingCost === 1 ? " has" : "s have"} no product cost, so the profit is too high. A product in them was deleted from Shopify, or has no "Cost per item" there.`,
   ].filter(Boolean)
   if (!notes.length) return null
   return (
