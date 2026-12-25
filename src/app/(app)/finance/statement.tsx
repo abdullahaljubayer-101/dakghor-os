@@ -5,7 +5,7 @@ import { formatTaka } from "@/lib/orders"
 import { cn } from "@/lib/utils"
 
 /** Taka with a proper minus sign in front. */
-export const signed = (amount: number) => (amount < 0 ? `−${formatTaka(-amount)}` : formatTaka(amount))
+export const signed = (amount: number) => (amount < 0 ? `−${formatTaka(-amount)}` : formatTaka(amount || 0))
 export const percent = (ratio: number | null) => (ratio === null ? "-" : `${(ratio * 100).toFixed(1).replace("-", "−")}%`)
 
 /** What to know before trusting the month's profit. */

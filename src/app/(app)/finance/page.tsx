@@ -67,7 +67,7 @@ async function FinanceContent() {
         actions={<AddEntryButton {...options} />}
       />
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <StatCard label="Total money" icon={WalletIcon} value={signed(funds.total)} note="Everyone's funds together" tone="positive" />
         {accounts.map((a) => (
           <StatCard

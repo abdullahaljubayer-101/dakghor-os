@@ -151,6 +151,8 @@ export function buildReports(orderMonths: OrderMonthRow[], entryMonths: EntryMon
     const netProfit = paisa(grossProfit - totalExpenses + otherIncome)
     const delivered = Number(o?.delivered ?? 0)
     const returned = Number(o?.returned ?? 0)
+    const missingCost = Number(o?.missing_cost ?? 0)
+    const incomplete = !startsOn || month < startsOn
 
     return {
       month,
@@ -160,21 +162,22 @@ export function buildReports(orderMonths: OrderMonthRow[], entryMonths: EntryMon
       courier,
       netSales,
       productCost,
-      missingCost: Number(o?.missing_cost ?? 0),
+      missingCost,
       grossProfit,
       expenses,
       totalExpenses,
       otherIncome,
       netProfit,
-      incomplete: !startsOn || month < startsOn,
+      incomplete,
       stock: total("stock"),
       dividends: total("dividend", "bonus"),
       investments: total("investment"),
       averageOrder: ratio(sales.online, delivered),
       returnRate: ratio(returned, delivered + returned),
       roas: ratio(netSales, byName.get("Boosting") ?? 0),
-      grossMargin: ratio(grossProfit, netSales),
-      netMargin: ratio(netProfit, netSales),
+      // A margin without all the costs would only mislead.
+      grossMargin: missingCost ? null : ratio(grossProfit, netSales),
+      netMargin: missingCost || incomplete ? null : ratio(netProfit, netSales),
     }
   })
 }
