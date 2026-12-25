@@ -236,7 +236,7 @@ export function SettingsForms({
         </Section>
         <Section
           title="Shopify check"
-          description="New orders come in on their own as soon as they're placed. Every night DakghorOS also checks that none was missed."
+          description="New orders come in on their own as soon as they're placed. Every night DakghorOS also checks that none was missed or changed in Shopify."
         >
           <div className="max-w-xl">
             <JobRunList runs={runs.filter((r) => r.job === "shopify").slice(0, 5)} empty="Not run yet." />
@@ -244,10 +244,10 @@ export function SettingsForms({
         </Section>
         <Section
           title="Payout check"
-          description="Every 3 hours DakghorOS looks for new Steadfast payouts and puts them in the cash book. Checks that find nothing aren't listed."
+          description="Every 3 hours DakghorOS looks for new Steadfast payouts and puts them in the cash book."
         >
           <div className="max-w-xl">
-            <JobRunList runs={runs.filter((r) => r.job === "payouts").slice(0, 5)} empty="Nothing found yet." />
+            <JobRunList runs={runs.filter((r) => r.job === "payouts").slice(0, 5)} empty="Not run yet." />
           </div>
         </Section>
       </TabsContent>

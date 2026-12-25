@@ -24,8 +24,7 @@ export async function runPayoutCheck(): Promise<{ ok: boolean; message: string }
     const message =
       `${newPayouts} new payout${newPayouts === 1 ? "" : "s"}, ${paidOrders.length} order${paidOrders.length === 1 ? "" : "s"} marked Paid (COD).` +
       (ok ? "" : ` ${problems.slice(0, 5).join(" ")}`)
-    // Most checks find nothing; only the others are worth a line.
-    if (newPayouts || paidOrders.length || !ok) await recordRun(ctx, { job: "payouts", ok, message })
+    await recordRun(ctx, { job: "payouts", ok, message })
     return { ok, message }
   } catch (e) {
     console.error("[payout check]", e)
