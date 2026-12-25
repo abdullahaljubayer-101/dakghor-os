@@ -34,6 +34,7 @@ export function Statement({ report: r }: { report: MonthReport }) {
     { label: "Dividends", amount: -r.dividends },
     { label: "Investments", amount: r.investments },
   ].filter((e) => e.amount !== 0)
+  const prNote = !r.costWhenBought && r.pr.orders > 0 && `Marketing & PR includes ${formatTaka(r.pr.cost)} of products from ${r.pr.orders} PR order${r.pr.orders === 1 ? "" : "s"} (Tk 0).`
   return (
     <div className="grid gap-4 p-4 text-sm">
       <dl className="grid gap-1.5">
@@ -62,6 +63,7 @@ export function Statement({ report: r }: { report: MonthReport }) {
         {r.otherIncome !== 0 && <Line label="Other income" amount={r.otherIncome} />}
         <Line label="Net profit" amount={r.netProfit} note={percent(r.netMargin)} total strong />
       </dl>
+      {prNote && <p className="text-xs text-muted-foreground">{prNote}</p>}
       {extras.length > 0 && (
         <dl className="grid gap-1.5 rounded-lg bg-muted/40 p-3">
           <p className="text-xs text-muted-foreground">Money that moved but isn&apos;t profit or loss</p>

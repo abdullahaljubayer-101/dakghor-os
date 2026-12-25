@@ -43,6 +43,7 @@ export const EXPENSE_CATEGORIES = [
   "Office & Rent",
   "Transportation",
   "Snacks",
+  "Eating Out",
   "Return & Replace",
   "Marketing & PR",
   "Call, SMS & Email",
@@ -102,6 +103,8 @@ export interface MonthReport {
   /** Product cost is what was bought this month (as in the sheets), not what was sold. */
   costWhenBought: boolean
   missingCost: number
+  /** Orders of Tk 0: products given for videos. Their cost is in the Marketing & PR expense. */
+  pr: { orders: number; cost: number }
   grossProfit: number
   expenses: { name: string; amount: number }[]
   totalExpenses: number
@@ -129,9 +132,10 @@ export function buildReports(
   orderMonths: OrderMonthRow[],
   entryMonths: EntryMonthRow[],
   oldMonths: OldMonthRow[],
+  losses: { month: string; amount: number }[],
   costWhenSoldFrom: string,
 ): MonthReport[] {
-  const months = [...new Set([...orderMonths, ...entryMonths, ...oldMonths].map((r) => r.month))].sort().reverse()
+  const months = [...new Set([...orderMonths, ...entryMonths, ...oldMonths, ...losses].map((r) => r.month))].sort().reverse()
   return months.map((month) => {
     const o = orderMonths.find((r) => r.month === month)
     const entries = entryMonths.filter((r) => r.month === month)
@@ -152,6 +156,11 @@ export function buildReports(
     const grossProfit = paisa(netSales - productCost)
 
     const byName = new Map<string, number>()
+    const pr = { orders: Number(o?.pr_orders ?? 0), cost: Number(o?.pr_cost ?? 0) }
+    const loss = Number(losses.find((r) => r.month === month)?.amount ?? 0)
+    // While purchases count as the cost, these products were already paid for in that number.
+    if (!costWhenBought && pr.cost) byName.set("Marketing & PR", pr.cost)
+    if (!costWhenBought && loss) byName.set("Damaged & lost stock", loss)
     for (const e of entries) {
       const name = e.kind === "expense" ? e.category! : e.kind === "salary" || e.kind === "bonus" ? ENTRY_KINDS[e.kind].label : null
       if (!name) continue
@@ -176,6 +185,7 @@ export function buildReports(
       productCost,
       costWhenBought,
       missingCost,
+      pr,
       grossProfit,
       expenses,
       totalExpenses,

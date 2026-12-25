@@ -144,6 +144,10 @@ export type Database = {
         Row: {
           delivered_at: string | null
           product_cost: number | null
+          items_linked: boolean
+          return_state: string | null
+          returned_at: string | null
+          kept_cost: number
           address: string
           business_id: string
           city: string
@@ -176,6 +180,10 @@ export type Database = {
         Insert: {
           delivered_at?: string | null
           product_cost?: number | null
+          items_linked?: boolean
+          return_state?: string | null
+          returned_at?: string | null
+          kept_cost?: number
           address?: string
           business_id: string
           city?: string
@@ -208,6 +216,10 @@ export type Database = {
         Update: {
           delivered_at?: string | null
           product_cost?: number | null
+          items_linked?: boolean
+          return_state?: string | null
+          returned_at?: string | null
+          kept_cost?: number
           address?: string
           business_id?: string
           city?: string
@@ -289,6 +301,7 @@ export type Database = {
           product_cost: number | null
           order_id: string | null
           payout_id: string | null
+          purchase_id: string | null
           note: string | null
           auto: boolean
           source: string
@@ -310,6 +323,7 @@ export type Database = {
           product_cost?: number | null
           order_id?: string | null
           payout_id?: string | null
+          purchase_id?: string | null
           note?: string | null
           auto?: boolean
           source?: string
@@ -317,6 +331,135 @@ export type Database = {
         }
         Update: Partial<Database["public"]["Tables"]["finance_entries"]["Insert"]>
         Relationships: []
+      }
+      products: {
+        Row: {
+          id: string
+          business_id: string
+          shopify_product_id: number
+          shopify_variant_id: number
+          inventory_item_id: number
+          title: string
+          variant_title: string | null
+          product_type: string
+          status: string
+          price: number
+          compare_at_price: number | null
+          cost: number | null
+          stock: number
+          committed: number
+          low_stock_at: number
+          image_url: string | null
+          handle: string | null
+          tags: string[]
+          description: string
+          shopify_created_at: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          business_id: string
+          shopify_product_id: number
+          shopify_variant_id: number
+          inventory_item_id: number
+          title: string
+          status: string
+          low_stock_at?: number
+          stock?: number
+        }
+        Update: Partial<Database["public"]["Tables"]["products"]["Insert"]>
+        Relationships: []
+      }
+      purchases: {
+        Row: {
+          id: string
+          business_id: string
+          supplier: string
+          purchased_on: string
+          extra_cost: number
+          note: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          business_id: string
+          supplier: string
+          purchased_on: string
+          extra_cost?: number
+          note?: string | null
+        }
+        Update: Partial<Database["public"]["Tables"]["purchases"]["Insert"]>
+        Relationships: []
+      }
+      purchase_items: {
+        Row: {
+          id: string
+          business_id: string
+          purchase_id: string
+          product_id: string
+          quantity: number
+          received: number
+          unit_cost: number
+        }
+        Insert: { id?: string; business_id: string; purchase_id: string; product_id: string; quantity: number; unit_cost: number }
+        Update: Partial<Database["public"]["Tables"]["purchase_items"]["Insert"]>
+        Relationships: [
+          {
+            foreignKeyName: "purchase_items_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      stock_moves: {
+        Row: {
+          id: string
+          business_id: string
+          product_id: string
+          change: number
+          kind: string
+          unit_cost: number | null
+          old_cost: number | null
+          batch: string | null
+          order_id: string | null
+          purchase_id: string | null
+          note: string | null
+          created_at: string
+        }
+        Insert: {
+          business_id: string
+          product_id: string
+          change: number
+          kind: string
+          unit_cost?: number | null
+          note?: string | null
+        }
+        Update: Partial<Database["public"]["Tables"]["stock_moves"]["Insert"]>
+        Relationships: [
+          {
+            foreignKeyName: "stock_moves_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "stock_moves_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "stock_moves_purchase_id_fkey"
+            columns: ["purchase_id"]
+            isOneToOne: false
+            referencedRelation: "purchases"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       finance_old_sales: {
         Row: { id: string; business_id: string; month: string; paid_on: string; order_number: string; amount: number }
@@ -409,6 +552,7 @@ export type Database = {
           business_id: string
           order_number: string
           delivered: boolean
+          pr: boolean
           in_payout: boolean
           money_date: string
           collected: number
@@ -431,6 +575,8 @@ export type Database = {
           cod_fee: number
           cost: number
           missing_cost: number
+          pr_orders: number
+          pr_cost: number
         }
         Relationships: []
       }
@@ -447,6 +593,64 @@ export type Database = {
         }
         Relationships: []
       }
+      product_list: {
+        Row: {
+          id: string
+          business_id: string
+          shopify_product_id: number
+          shopify_variant_id: number
+          title: string
+          variant_title: string | null
+          product_type: string
+          status: string
+          price: number
+          compare_at_price: number | null
+          cost: number | null
+          stock: number
+          committed: number
+          low_stock_at: number
+          image_url: string | null
+          shopify_created_at: string | null
+          stock_state: string
+          sold_30: number
+          sold: number
+          stock_value: number
+        }
+        Relationships: []
+      }
+      product_totals: {
+        Row: {
+          business_id: string
+          products: number
+          pieces: number
+          cost_value: number
+          sale_value: number
+          sold_out: number
+          low: number
+          no_cost: number
+        }
+        Relationships: []
+      }
+      purchase_list: {
+        Row: {
+          id: string
+          business_id: string
+          supplier: string
+          purchased_on: string
+          extra_cost: number
+          note: string | null
+          created_at: string
+          pieces: number
+          received: number
+          total: number
+          paid: number
+        }
+        Relationships: []
+      }
+      stock_loss_months: {
+        Row: { business_id: string; month: string; amount: number }
+        Relationships: []
+      }
       finance_old_months: {
         Row: { business_id: string; month: string; orders: number; amount: number }
         Relationships: []
@@ -461,6 +665,11 @@ export type Database = {
         Args: never
         Returns: { table_name: string; key_column: string; row_count: number }[]
       }
+      record_stock: { Args: { business: string; batch_id: string; moves: Json }; Returns: undefined }
+      receive_purchase: { Args: { purchase: string; batch_id: string; lines: Json }; Returns: undefined }
+      undo_stock: { Args: { batch_id: string }; Returns: undefined }
+      settle_stock: { Args: { business: string; levels: Json; move_kind?: string; for_order?: string }; Returns: number }
+      sync_products: { Args: { business: string; rows: Json; everything?: boolean }; Returns: number }
       split_payout_charges: { Args: { payout: string }; Returns: undefined }
     }
     Enums: {
@@ -484,3 +693,9 @@ export type OrderMonthRow = Database["public"]["Views"]["finance_order_months"][
 export type OldMonthRow = Database["public"]["Views"]["finance_old_months"]["Row"]
 export type EntryMonthRow = Database["public"]["Views"]["finance_entry_months"]["Row"]
 export type OrderMoneyRow = Database["public"]["Views"]["order_money"]["Row"]
+export type ProductRow = Database["public"]["Tables"]["products"]["Row"]
+export type PurchaseRow = Database["public"]["Tables"]["purchases"]["Row"]
+export type PurchaseItemRow = Database["public"]["Tables"]["purchase_items"]["Row"]
+export type StockMoveRow = Database["public"]["Tables"]["stock_moves"]["Row"]
+export type ProductListRow = Database["public"]["Views"]["product_list"]["Row"]
+export type PurchaseListRow = Database["public"]["Views"]["purchase_list"]["Row"]

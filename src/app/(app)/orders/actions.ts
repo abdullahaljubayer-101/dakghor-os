@@ -10,10 +10,11 @@ import {
   type SessionContext,
   type ShopifyCredentials,
 } from "@/lib/dal"
-import type { OrderRow, OrderStatus, PaymentStatus } from "@/lib/database.types"
+import type { OrderRow, OrderStatus } from "@/lib/database.types"
 import { eachLimit } from "@/lib/each-limit"
 import { importNewOrders } from "@/lib/order-import"
 import { saveConsignmentIds, syncPayouts } from "@/lib/payouts"
+import { recordOrderStock } from "@/lib/stock"
 import {
   cancelOrder,
   editDeliveryAndDiscount,
@@ -22,6 +23,7 @@ import {
   markFulfilledAndDelivered,
   setFulfillmentStage,
   ShopifyError,
+  type CancelResult,
 } from "@/lib/integrations/shopify"
 import {
   bulkCreateOrders,
@@ -48,6 +50,7 @@ import {
   orderStatusFromSteadfast,
   paymentLabel,
   pricingEditable,
+  wasSent,
 } from "@/lib/orders"
 
 export interface ActionResult {
@@ -238,21 +241,35 @@ const MAX_REJECTIONS_PER_RUN = 5
 async function pushToShopify(
   creds: ShopifyCredentials,
   token: () => Promise<string>,
-  order: Pick<OrderRow, "shopify_order_id" | "steadfast_tracking_code">,
+  order: Pick<
+    OrderRow,
+    "shopify_order_id" | "steadfast_tracking_code" | "order_status" | "sent_to_steadfast_at" | "steadfast_consignment_id"
+  >,
   status: OrderStatus,
   why: string,
-): Promise<PaymentStatus | null | void> {
+): Promise<CancelResult | void> {
   if (order.shopify_order_id === null) return // not a Shopify order, so there is nothing to change there
   if (status === "complete") {
     await markFulfilledAndDelivered(creds, await token(), order.shopify_order_id, {
       number: order.steadfast_tracking_code,
     })
   } else if (status === "cancelled") {
-    return cancelOrder(creds, await token(), order.shopify_order_id, `Cancelled by DakghorOS: ${why}`)
+    // A parcel that already left isn't on the shelf: its products go back into stock when it's received.
+    return cancelOrder(creds, await token(), order.shopify_order_id, `Cancelled by DakghorOS: ${why}`, !wasSent(order))
   } else {
     await setFulfillmentStage(creds, await token(), order.shopify_order_id, status)
   }
 }
+
+/** What a cancelled order becomes here. `waiting`: its parcel is on the way back and has to be received. */
+function cancelledChange(order: OrderRow | CancelFields, result: CancelResult | void) {
+  return {
+    order_status: "cancelled" as const,
+    payment_status: result?.payment || (isPaid(order.payment_status) ? ("refunded" as const) : ("voided" as const)),
+    return_state: wasSent(order) && (!result || result.restocked === "no") ? "waiting" : null,
+  }
+}
+type CancelFields = Pick<OrderRow, "payment_status" | "order_status" | "sent_to_steadfast_at" | "steadfast_consignment_id">
 
 async function loadOrders(ctx: SessionContext, status: OrderStatus): Promise<OrderRow[]> {
   const orders: OrderRow[] = []
@@ -325,11 +342,14 @@ export async function syncOrderStatusAction(): Promise<ActionResult> {
       }
       const status = orderStatusFromSteadfast(lookup.deliveryStatus)
       const info = { steadfast_status: lookup.deliveryStatus, steadfast_checked_at: now }
-      let cancelledPayment: PaymentStatus | null = null
+      let cancelled: ReturnType<typeof cancelledChange> | null = null
       if (status === "complete" || status === "cancelled") {
         try {
           const result = await pushToShopify(shopCreds!, token, order, status, `Steadfast says ${lookup.deliveryStatus.replaceAll("_", " ")}`)
-          if (status === "cancelled") cancelledPayment = result || (isPaid(order.payment_status) ? "refunded" : "voided")
+          if (status === "cancelled") {
+            cancelled = cancelledChange(order, result)
+            if (result?.restocked === "now") await recordOrderStock(ctx, shopCreds!, [order.id], "cancel")
+          }
         } catch (e) {
           problems.push(`${order.order_number}: Steadfast says ${lookup.deliveryStatus.replaceAll("_", " ")}, but Shopify: ${errorMessage(e)} Left as ${orderLabel(order.order_status)}.`)
           await ctx.supabase.from("orders").update(info).eq("id", order.id)
@@ -346,7 +366,7 @@ export async function syncOrderStatusAction(): Promise<ActionResult> {
       counts[status as "complete" | "cancelled" | "processing"]++
       const { error } = await ctx.supabase
         .from("orders")
-        .update({ ...info, order_status: status, ...(cancelledPayment ? { payment_status: cancelledPayment } : {}) })
+        .update({ ...info, order_status: status, ...cancelled })
         .eq("id", order.id)
       if (error) problems.push(`${order.order_number}: ${error.message}`)
     } catch (e) {
@@ -432,7 +452,7 @@ export async function updateStatusesAction(input: {
   const ctx = await requireBusiness()
   const { data: orders, error } = await ctx.supabase
     .from("orders")
-    .select("id, order_number, order_status, payment_status, shopify_order_id, steadfast_tracking_code")
+    .select("id, order_number, order_status, payment_status, shopify_order_id, steadfast_tracking_code, steadfast_consignment_id, sent_to_steadfast_at")
     .eq("business_id", ctx.business.id)
     .in("id", ids)
   if (error) return fail(errorMessage(error))
@@ -440,7 +460,7 @@ export async function updateStatusesAction(input: {
   // Every change Shopify can show is made there first; an order Shopify refuses is left unchanged here.
   // Shopify can't take a paid order back to unpaid, so that change stays in DakghorOS only.
   const problems: string[] = []
-  const updates: { id: string; change: Partial<Pick<OrderRow, "payment_status" | "order_status">> }[] = []
+  const updates: { id: string; change: Partial<Pick<OrderRow, "payment_status" | "order_status" | "return_state">> }[] = []
   let creds: ShopifyCredentials | null | undefined
   let token: (() => Promise<string>) | null = null
   async function shopify() {
@@ -461,14 +481,14 @@ export async function updateStatusesAction(input: {
     if (wantsCancel && newPayment === "refunded" && !isPaid(o.payment_status)) {
       return void problems.push(`${o.order_number}: nothing was paid, so there's nothing to refund. Choose Voided instead.`)
     }
-    const change: Partial<Pick<OrderRow, "payment_status" | "order_status">> = {}
+    const change: Partial<Pick<OrderRow, "payment_status" | "order_status" | "return_state">> = {}
     try {
       if (wantsCancel) {
         const { creds, token } = await shopify()
         usedShopify = true
         const result = await pushToShopify(creds, token, o, "cancelled", "set by hand in DakghorOS")
-        change.order_status = "cancelled"
-        change.payment_status = result || (isPaid(o.payment_status) ? "refunded" : "voided")
+        Object.assign(change, cancelledChange(o, result))
+        if (result?.restocked === "now") await recordOrderStock(ctx, creds, [o.id], "cancel")
       } else {
         if (target && o.order_status !== target) {
           const { creds, token } = await shopify()

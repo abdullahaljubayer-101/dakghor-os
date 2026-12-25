@@ -24,12 +24,13 @@ export const loadFunds = cache(async function loadFunds() {
 export const loadReports = cache(async function loadReports() {
   const { supabase, business } = await requireBusiness()
   const { settings } = await loadFunds()
-  const [orders, entries, old] = await Promise.all([
+  const [orders, entries, old, losses] = await Promise.all([
     supabase.from("finance_order_months").select("*").eq("business_id", business.id),
     supabase.from("finance_entry_months").select("*").eq("business_id", business.id).order("month", { ascending: false }),
     supabase.from("finance_old_months").select("*").eq("business_id", business.id),
+    supabase.from("stock_loss_months").select("*").eq("business_id", business.id),
   ])
-  const error = orders.error ?? entries.error ?? old.error
+  const error = orders.error ?? entries.error ?? old.error ?? losses.error
   if (error) throw new Error(error.message)
-  return buildReports(orders.data!, entries.data!, old.data!, settings?.cost_when_sold_from ?? "")
+  return buildReports(orders.data!, entries.data!, old.data!, losses.data!, settings?.cost_when_sold_from ?? "")
 })

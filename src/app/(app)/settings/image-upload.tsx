@@ -5,33 +5,12 @@ import { useRef, useState, useTransition } from "react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
+import { shrinkImage } from "@/lib/image"
 import { cn } from "@/lib/utils"
 
 import { removeBrandingAction, uploadBrandingAction } from "./actions"
 
 const MAX_SIDE = 512
-
-/**
- * Shrinks the picked image in the browser before upload (at most 512 px, WebP), so uploads are quick
- * and small. A profile picture is cropped to a centred square.
- */
-async function prepareImage(file: File, square: boolean): Promise<File> {
-  const bitmap = await createImageBitmap(file)
-  const side = Math.min(bitmap.width, bitmap.height)
-  const sx = square ? (bitmap.width - side) / 2 : 0
-  const sy = square ? (bitmap.height - side) / 2 : 0
-  const sw = square ? side : bitmap.width
-  const sh = square ? side : bitmap.height
-  const scale = Math.min(1, MAX_SIDE / Math.max(sw, sh))
-  const canvas = document.createElement("canvas")
-  canvas.width = Math.round(sw * scale)
-  canvas.height = Math.round(sh * scale)
-  canvas.getContext("2d")!.drawImage(bitmap, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height)
-  bitmap.close()
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", 0.9))
-  if (!blob) throw new Error("Could not read that image.")
-  return new File([blob], `image.webp`, { type: "image/webp" })
-}
 
 export function ImageUpload({
   kind,
@@ -55,7 +34,7 @@ export function ImageUpload({
     if (!file.type.startsWith("image/")) return void toast.error("Choose an image file.")
     start(async () => {
       try {
-        const image = await prepareImage(file, round)
+        const image = await shrinkImage(file, MAX_SIDE, round)
         const data = new FormData()
         data.set("file", image)
         const result = await uploadBrandingAction(kind, data)

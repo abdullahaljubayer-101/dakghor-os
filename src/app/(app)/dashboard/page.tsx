@@ -1,10 +1,12 @@
 import {
+  AlertTriangleIcon,
   BanknoteIcon,
   ClockIcon,
   PackageCheckIcon,
   SendIcon,
   ShoppingBagIcon,
   TruckIcon,
+  Undo2Icon,
   WalletIcon,
 } from "lucide-react"
 import type { Metadata } from "next"
@@ -36,7 +38,12 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
 
 async function DashboardContent() {
   const ctx = await requireBusiness()
-  const [orders, payouts] = await Promise.all([loadOrderFacts(ctx), loadPayouts(ctx)])
+  const [orders, payouts, { count: returns }, { data: stock }] = await Promise.all([
+    loadOrderFacts(ctx),
+    loadPayouts(ctx),
+    ctx.supabase.from("orders").select("id", { count: "exact", head: true }).eq("business_id", ctx.business.id).eq("return_state", "waiting"),
+    ctx.supabase.from("product_totals").select("low, sold_out").eq("business_id", ctx.business.id).maybeSingle(),
+  ])
 
   const live = orders.filter((o) => o.order_status !== "cancelled")
   const toSend = live.filter((o) => o.order_status === "pending" || o.order_status === "hold")
@@ -115,6 +122,25 @@ async function DashboardContent() {
           note={`${plural(receivedThisMonth.length, "Steadfast payout")}`}
           href="/finance/payouts"
           tone="positive"
+        />
+      </section>
+
+      <section className="grid gap-3 sm:grid-cols-2">
+        <StatCard
+          label="Parcels coming back"
+          icon={Undo2Icon}
+          value={returns ?? 0}
+          note="Press Received when they arrive, to put them in stock"
+          href="/inventory/returns"
+          tone={returns ? "warning" : "default"}
+        />
+        <StatCard
+          label="Low stock"
+          icon={AlertTriangleIcon}
+          value={stock?.low ?? 0}
+          note={`${stock?.sold_out ?? 0} more sold out`}
+          href="/inventory?show=low"
+          tone={stock?.low ? "warning" : "default"}
         />
       </section>
 

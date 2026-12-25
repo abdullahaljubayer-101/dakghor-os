@@ -3,10 +3,9 @@ import { createHmac, timingSafeEqual } from "node:crypto"
 import { getShopifyCredentials } from "@/lib/dal"
 import { jobContext } from "@/lib/jobs/context"
 import { importShopifyOrder } from "@/lib/order-import"
+import { settleLevels, syncProduct } from "@/lib/stock"
 
-const TOPICS = ["orders/create", "orders/cancelled"]
-
-/** Shopify calls this when an order is placed or cancelled. Anything Shopify didn't sign is refused. */
+/** Shopify calls this when an order, a product or stock changes. Anything Shopify didn't sign is refused. */
 export async function POST(request: Request) {
   const signature = request.headers.get("x-shopify-hmac-sha256")
   const shop = request.headers.get("x-shopify-shop-domain")
@@ -25,8 +24,13 @@ export async function POST(request: Request) {
     }
 
     const topic = request.headers.get("x-shopify-topic") ?? ""
-    const id = Number((JSON.parse(body) as { id?: unknown }).id)
-    if (TOPICS.includes(topic) && Number.isSafeInteger(id) && id > 0) await importShopifyOrder(ctx, creds, id)
+    const message = JSON.parse(body) as { id?: unknown; inventory_item_id?: unknown }
+    const id = Number(topic === "inventory_levels/update" ? message.inventory_item_id : message.id)
+    if (Number.isSafeInteger(id) && id > 0) {
+      if (topic === "orders/create" || topic === "orders/cancelled") await importShopifyOrder(ctx, creds, id)
+      else if (topic.startsWith("products/")) await syncProduct(ctx, creds, id)
+      else if (topic === "inventory_levels/update") await settleLevels(ctx, creds, [id])
+    }
     return new Response(null, { status: 200 })
   } catch (e) {
     // Shopify sends it again later when it gets an error back.

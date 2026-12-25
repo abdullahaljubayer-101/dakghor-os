@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { requireBusiness } from "@/lib/dal"
 import { formatTaka, orderItems, steadfastConsignmentUrl } from "@/lib/orders"
 
+import { ReceiveReturn } from "../../inventory/returns/receive-return"
 import { OrderAmounts } from "./order-amounts"
 import { OrderControls } from "./order-controls"
 import { OrderMoney } from "./order-money"
@@ -121,6 +122,18 @@ async function OrderDetail({ params }: { params: PageProps<"/orders/[id]">["para
       <div className="grid gap-4">
         <OrderControls order={order} company={company} steadfastConnected={business.steadfast_connected} />
 
+        {order.return_state === "waiting" && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Parcel coming back</CardTitle>
+            </CardHeader>
+            <CardContent className="grid justify-items-start gap-3 text-sm">
+              <p className="text-muted-foreground">Its products go back into stock when you press Received.</p>
+              <ReceiveReturn orderId={order.id} orderNumber={order.order_number} items={items} />
+            </CardContent>
+          </Card>
+        )}
+
         {money && <OrderMoney money={money} />}
 
         <Card>
@@ -163,6 +176,7 @@ async function OrderDetail({ params }: { params: PageProps<"/orders/[id]">["para
               label="Last checked"
               value={order.steadfast_checked_at ? dateFmt.format(new Date(order.steadfast_checked_at)) : null}
             />
+            {order.returned_at && <Info label="Came back" value={dateFmt.format(new Date(order.returned_at))} />}
           </CardContent>
         </Card>
       </div>

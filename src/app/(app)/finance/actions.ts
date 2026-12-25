@@ -81,6 +81,9 @@ export async function saveEntryAction(input: EntryInput): Promise<ActionResult> 
       .eq("auto", false)
       .eq("source", "book")
       .select("id")
+    if (error?.message.includes("finance_entries_purchase_check")) {
+      return fail("This entry pays for a purchase, so its type can't change. Delete it instead.")
+    }
     if (error) return fail(error.message)
     if (!data.length) return fail("This entry no longer exists.")
   } else {

@@ -5,9 +5,10 @@ import type { BusinessContext, ShopifyCredentials } from "@/lib/dal"
 import type { OrderRow, OrderStatus } from "@/lib/database.types"
 import { fetchOrder, fetchOrdersSince, type FetchedOrder } from "@/lib/integrations/shopify"
 import { normalizeBdPhone } from "@/lib/orders"
+import { recordOrderStock } from "@/lib/stock"
 
 /** Adds Shopify orders DakghorOS doesn't have yet. Ones it has are left untouched (their statuses are yours). */
-async function addOrders(ctx: BusinessContext, orders: FetchedOrder[]): Promise<number> {
+async function addOrders(ctx: BusinessContext, orders: FetchedOrder[]): Promise<{ id: string; order_status: OrderStatus }[]> {
   const rows = orders.map((o) => ({
     business_id: ctx.business.id,
     shopify_order_id: o.shopifyOrderId,
@@ -24,15 +25,16 @@ async function addOrders(ctx: BusinessContext, orders: FetchedOrder[]): Promise<
     customer_note: o.customerNote,
     total_amount: o.total,
     items: o.items as unknown as OrderRow["items"],
+    items_linked: true,
     payment_status: o.paymentStatus,
     order_status: (o.cancelled ? "cancelled" : o.fulfilled ? "complete" : "pending") as OrderStatus,
   }))
   const { data, error } = await ctx.supabase
     .from("orders")
     .upsert(rows, { onConflict: "business_id,shopify_order_id", ignoreDuplicates: true })
-    .select("id")
+    .select("id, order_status")
   if (error) throw error
-  return data?.length ?? 0
+  return data ?? []
 }
 
 /** Fetches every order placed since the last fetch. On an error, `added` says how many got in before it. */
@@ -41,9 +43,14 @@ export async function importNewOrders(
   creds: ShopifyCredentials,
 ): Promise<{ added: number; error?: unknown }> {
   let added = 0
+  // The very first fetch brings in old orders; their products left the stock long ago.
+  const countStock = Boolean(ctx.business.shopify_last_order_created_at)
   try {
     await fetchOrdersSince(creds, ctx.business.shopify_last_order_created_at, async (orders) => {
-      added += await addOrders(ctx, orders)
+      const fresh = await addOrders(ctx, orders)
+      added += fresh.length
+      const sold = fresh.filter((o) => o.order_status !== "cancelled").map((o) => o.id)
+      if (countStock) await recordOrderStock(ctx, creds, sold, "sale")
       // Remember how far we got, so the next fetch only asks for newer orders.
       const newest = orders.reduce((max, o) => (o.createdAt > max ? o.createdAt : max), orders[0].createdAt)
       const { error } = await ctx.supabase
@@ -72,8 +79,12 @@ export async function importShopifyOrder(
   const order = await fetchOrder(creds, shopifyOrderId)
   if (!order) return
   const added = await addOrders(ctx, [order])
-  if (added) await trySaveProductCosts(ctx, creds, shopifyOrderId)
-  if (added || !order.cancelled) return
+  if (added.length) {
+    if (!order.cancelled) await recordOrderStock(ctx, creds, [added[0].id], "sale")
+    await trySaveProductCosts(ctx, creds, shopifyOrderId)
+  }
+  if (added.length || !order.cancelled) return
+  // Whether its products went back into stock was chosen in Shopify, and comes in with the stock change itself.
   const { error } = await ctx.supabase
     .from("orders")
     .update({

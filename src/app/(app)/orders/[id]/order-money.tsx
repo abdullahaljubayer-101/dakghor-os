@@ -25,6 +25,7 @@ export function OrderMoney({ money }: { money: OrderMoneyRow }) {
           )}
         </dl>
         <p className="text-xs text-muted-foreground">
+          {money.pr && "Sent for a video, so its product cost counts as Marketing & PR. "}
           {cost === null && "The product cost isn't known, so there is no profit yet. "}
           {money.in_payout
             ? "Charges are this parcel's share of its Steadfast payout."

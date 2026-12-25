@@ -31,6 +31,8 @@ export const isOrderStatus = (v: unknown): v is OrderStatus => ORDER_STATUSES.so
 
 export interface OrderItem {
   name: string
+  /** The Shopify product variant; null when the product was deleted there. */
+  variantId?: number | null
   quantity: number
   unitPrice: number
   total: number
@@ -88,6 +90,14 @@ export function itemsSubtotal(order: Pick<OrderRow, "total_amount" | "delivery_c
 export function pricingEditable(order: Pick<OrderRow, "order_status" | "sent_to_steadfast_at">): boolean {
   return !order.sent_to_steadfast_at && (order.order_status === "pending" || order.order_status === "hold")
 }
+
+/** The parcel has left (or was booked to), so its products aren't on the shelf any more. */
+export const wasSent = (
+  order: Pick<OrderRow, "order_status" | "sent_to_steadfast_at" | "steadfast_consignment_id">,
+): boolean =>
+  Boolean(order.sent_to_steadfast_at || order.steadfast_consignment_id) ||
+  order.order_status === "processing" ||
+  order.order_status === "complete"
 
 /** What the rider collects: the order total while it's Unpaid, 0 once it's paid (bKash or COD). */
 export function codAmount(order: Pick<OrderRow, "payment_status" | "total_amount">): number {
