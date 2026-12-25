@@ -1,4 +1,17 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "regions": ["sin1"]
+  "regions": ["sin1"],
+  "functions": {
+    "src/app/api/jobs/daily/route.ts": {
+      "maxDuration": 300,
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+    }
+  },
+  "schedules": {
+    "daily": {
+      "schedule": "0 3 * * *",
+      "timezone": "Asia/Dhaka",
+      "function": "api/jobs/daily"
+    }
+  }
 }

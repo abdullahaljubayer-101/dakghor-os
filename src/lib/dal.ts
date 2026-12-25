@@ -31,6 +31,9 @@ export const requireBusiness = cache(async function requireBusiness() {
 
 export type SessionContext = Awaited<ReturnType<typeof requireBusiness>>
 
+/** What the shared code needs: a signed-in owner's context, or a background job's (src/lib/jobs/context.ts). */
+export type BusinessContext = Pick<SessionContext, "supabase" | "business">
+
 export interface ShopifyCredentials {
   storeDomain: string
   clientId: string
@@ -42,7 +45,7 @@ export interface SteadfastCredentials {
   secretKey: string
 }
 
-async function loadSecrets(ctx: SessionContext) {
+async function loadSecrets(ctx: BusinessContext) {
   const { data } = await ctx.supabase
     .from("business_secrets")
     .select("*")
@@ -51,7 +54,7 @@ async function loadSecrets(ctx: SessionContext) {
   return data
 }
 
-export async function getShopifyCredentials(ctx: SessionContext): Promise<ShopifyCredentials | null> {
+export async function getShopifyCredentials(ctx: BusinessContext): Promise<ShopifyCredentials | null> {
   const { shopify_store_domain, shopify_client_id } = ctx.business
   const secrets = await loadSecrets(ctx)
   if (!shopify_store_domain || !shopify_client_id || !secrets?.shopify_client_secret) return null
@@ -62,7 +65,7 @@ export async function getShopifyCredentials(ctx: SessionContext): Promise<Shopif
   }
 }
 
-export async function getSteadfastCredentials(ctx: SessionContext): Promise<SteadfastCredentials | null> {
+export async function getSteadfastCredentials(ctx: BusinessContext): Promise<SteadfastCredentials | null> {
   const secrets = await loadSecrets(ctx)
   if (!secrets?.steadfast_api_key || !secrets?.steadfast_secret_key) return null
   return {

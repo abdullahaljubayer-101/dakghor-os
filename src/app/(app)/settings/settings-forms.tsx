@@ -5,8 +5,9 @@ import {
   CheckCircle2Icon,
   CheckIcon,
   ChevronDownIcon,
-  CopyIcon,
   CircleDashedIcon,
+  CopyIcon,
+  DatabaseBackupIcon,
   ExternalLinkIcon,
   Loader2Icon,
   PlugIcon,
@@ -29,6 +30,7 @@ import {
   updateOwnerAction,
   updatePasswordAction,
 } from "./actions"
+import { BackupNowButton, JobRunList, type JobRun } from "./backups-tab"
 import { ImageUpload } from "./image-upload"
 import { isSettingsTab, SETTINGS_TABS, type SettingsTab } from "./settings-tabs"
 
@@ -147,10 +149,19 @@ const TAB_META: Record<SettingsTab, { label: string; icon: typeof UserIcon }> = 
   profile: { label: "Profile", icon: UserIcon },
   business: { label: "Business", icon: BuildingIcon },
   integrations: { label: "Integrations", icon: PlugIcon },
+  backups: { label: "Backups", icon: DatabaseBackupIcon },
   security: { label: "Security", icon: ShieldIcon },
 }
 
-export function SettingsForms({ business, initialTab }: { business: SettingsData; initialTab: SettingsTab }) {
+export function SettingsForms({
+  business,
+  runs,
+  initialTab,
+}: {
+  business: SettingsData
+  runs: JobRun[]
+  initialTab: SettingsTab
+}) {
   const [tab, setTab] = useState<SettingsTab>(initialTab)
   function choose(value: unknown) {
     if (!isSettingsTab(value)) return
@@ -209,6 +220,28 @@ export function SettingsForms({ business, initialTab }: { business: SettingsData
 
       <TabsContent value="integrations" className="pt-4">
         {integrationSections(business)}
+      </TabsContent>
+
+      <TabsContent value="backups" className="pt-4">
+        <Section
+          title="Backups"
+          description="Your whole database is saved every night at about 3 AM in private storage, apart from the database. The last 30 days are kept, plus the first backup of every month."
+        >
+          <div className="grid max-w-xl gap-4">
+            <div>
+              <BackupNowButton />
+            </div>
+            <JobRunList runs={runs.filter((r) => r.job === "backup")} empty="No backups yet." />
+          </div>
+        </Section>
+        <Section
+          title="Shopify check"
+          description="New orders come in on their own as soon as they're placed. Every night DakghorOS also checks that none was missed."
+        >
+          <div className="max-w-xl">
+            <JobRunList runs={runs.filter((r) => r.job === "shopify").slice(0, 5)} empty="Not run yet." />
+          </div>
+        </Section>
       </TabsContent>
 
       <TabsContent value="security" className="pt-4">

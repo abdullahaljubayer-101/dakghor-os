@@ -1,8 +1,9 @@
 import "server-only"
 
-import type { SessionContext, ShopifyCredentials, SteadfastCredentials } from "@/lib/dal"
+import type { BusinessContext, ShopifyCredentials, SteadfastCredentials } from "@/lib/dal"
 import { markAsPaid } from "@/lib/integrations/shopify"
 import { getPayout, listPayouts, type PayoutParcel } from "@/lib/integrations/steadfast"
+import { LIVE_SOURCES } from "@/lib/orders"
 
 /** Only parcels the rider actually handed over count as paid; returned (cancelled) ones collected nothing. */
 export const PAID_DELIVERY_STATUSES = ["delivered"] as const
@@ -22,7 +23,7 @@ export interface PayoutSyncResult {
  * and an order Shopify refused is tried again next time.
  */
 export async function syncPayouts(
-  ctx: SessionContext,
+  ctx: BusinessContext,
   sf: SteadfastCredentials,
   shop: ShopifyCredentials,
   token: () => Promise<string>,
@@ -46,6 +47,7 @@ export async function syncPayouts(
       .from("orders")
       .select("id, order_number")
       .eq("business_id", ctx.business.id)
+      .in("source", LIVE_SOURCES)
       .range(from, from + 999)
     if (error) throw error
     for (const o of data) orderIdByInvoice.set(o.order_number, o.id)
@@ -129,7 +131,7 @@ export async function syncPayouts(
     if (seen.has(order.id)) continue
     seen.add(order.id)
     try {
-      await markAsPaid(shop, await token(), order.shopify_order_id)
+      if (order.shopify_order_id !== null) await markAsPaid(shop, await token(), order.shopify_order_id)
     } catch (e) {
       problems.push(`${order.order_number}: paid out by Steadfast, but Shopify: ${e instanceof Error ? e.message : String(e)} Left Unpaid.`)
       continue

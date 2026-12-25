@@ -1,0 +1,30 @@
+import "server-only"
+
+import { getShopifyCredentials } from "@/lib/dal"
+import { ensureWebhooks } from "@/lib/integrations/shopify"
+import { importNewOrders } from "@/lib/order-import"
+
+import { jobContext, recordRun } from "./context"
+
+/** Daily safety net: picks up any order a webhook missed, and puts the webhooks back if Shopify dropped them. */
+export async function runShopifyCheck(): Promise<{ ok: boolean; message: string }> {
+  const ctx = await jobContext()
+  const creds = await getShopifyCredentials(ctx)
+  if (!creds) return { ok: true, message: "Shopify is not connected." }
+  try {
+    const { added, error } = await importNewOrders(ctx, creds)
+    if (error) throw error
+    const host = process.env.VERCEL_ENV === "production" ? process.env.VERCEL_PROJECT_PRODUCTION_URL : null
+    const topics = host ? await ensureWebhooks(creds, `https://${host}/api/webhooks/shopify`) : []
+    const message =
+      (added ? `Added ${added} missed order${added === 1 ? "" : "s"}.` : "No missed orders.") +
+      (topics.length ? " Live updates from Shopify were turned on." : "")
+    await recordRun(ctx, { job: "shopify", ok: true, message })
+    return { ok: true, message }
+  } catch (e) {
+    console.error("[shopify check]", e)
+    const message = e instanceof Error ? e.message : ((e as { message?: string })?.message ?? "Unknown error")
+    await recordRun(ctx, { job: "shopify", ok: false, message })
+    return { ok: false, message }
+  }
+}

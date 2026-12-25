@@ -123,3 +123,6 @@ export function orderStatusFromSteadfast(deliveryStatus: string): OrderStatus {
   if (["cancelled", "partial_delivered", "unknown"].includes(deliveryStatus)) return "cancelled"
   return "processing"
 }
+
+/** Orders handled in DakghorOS itself. History (the old website and the sheets) is kept apart from these. */
+export const LIVE_SOURCES = ["shopify", "chat", "phone"]

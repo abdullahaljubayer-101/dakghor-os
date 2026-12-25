@@ -9,6 +9,7 @@ import { encryptSecret } from "@/lib/crypto"
 import { getShopifyCredentials, getSteadfastCredentials, requireBusiness } from "@/lib/dal"
 import { getShopName, normalizeStoreDomain, ShopifyError } from "@/lib/integrations/shopify"
 import { getBalance, SteadfastError } from "@/lib/integrations/steadfast"
+import { runBackup } from "@/lib/jobs/backup"
 import { fieldErrors, passwordSchema, type FormState } from "@/lib/validation"
 
 const optionalText = (max: number) =>
@@ -270,4 +271,13 @@ export async function removeBrandingAction(kind: string): Promise<BrandingResult
   await clearOldBranding(ctx, which.data)
   refresh()
   return { ok: true, url: null, message: which.data === "logo" ? "Logo removed." : "Profile picture removed." }
+}
+
+// ---------- Backups ----------
+
+export async function backupNowAction(): Promise<{ ok: boolean; message: string }> {
+  await requireBusiness()
+  const result = await runBackup()
+  refresh()
+  return result
 }

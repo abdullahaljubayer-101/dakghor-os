@@ -11,11 +11,11 @@ import {
   type ShopifyCredentials,
 } from "@/lib/dal"
 import type { OrderRow, OrderStatus, PaymentStatus } from "@/lib/database.types"
+import { importNewOrders } from "@/lib/order-import"
 import { syncPayouts } from "@/lib/payouts"
 import {
   cancelOrder,
   editDeliveryAndDiscount,
-  fetchOrdersSince,
   getAccessToken,
   markAsPaid,
   markFulfilledAndDelivered,
@@ -41,6 +41,7 @@ import {
   isPaymentStatus,
   itemsNote,
   itemsSubtotal,
+  LIVE_SOURCES,
   normalizeBdPhone,
   orderItems,
   orderLabel,
@@ -93,6 +94,8 @@ async function saveConsignmentIds(ctx: SessionContext, consignments: PaidConsign
       .from("orders")
       .select("id, order_number, steadfast_tracking_code")
       .eq("business_id", ctx.business.id)
+      // Old website and sheet orders can have the same number as a Shopify order, but were never Steadfast's.
+      .in("source", LIVE_SOURCES)
       .is("steadfast_consignment_id", null)
       .range(from, from + 999)
     if (error) throw error
@@ -126,47 +129,10 @@ export async function fetchOrdersAction(): Promise<ActionResult> {
   if (!creds) return fail("Connect Shopify in Settings first.")
   const firstFetch = !ctx.business.shopify_last_order_created_at
 
-  let added = 0
-  try {
-    await fetchOrdersSince(creds, ctx.business.shopify_last_order_created_at, async (orders) => {
-      const rows = orders.map((o) => ({
-        business_id: ctx.business.id,
-        shopify_order_id: o.shopifyOrderId,
-        order_number: o.orderNumber,
-        shopify_created_at: o.createdAt,
-        customer_name: o.customerName,
-        phone: normalizeBdPhone(o.phone) ?? o.phone,
-        address: o.address,
-        city: o.city,
-        shipping_title: o.shippingTitle,
-        delivery_charge: o.deliveryCharge,
-        shopify_discount: o.shopifyDiscount,
-        email: o.email,
-        customer_note: o.customerNote,
-        total_amount: o.total,
-        items: o.items as unknown as OrderRow["items"],
-        payment_status: o.paymentStatus,
-        order_status: (o.cancelled ? "cancelled" : o.fulfilled ? "complete" : "pending") as OrderStatus,
-      }))
-      // Orders already in the app are left untouched (their statuses are yours).
-      const { data, error } = await ctx.supabase
-        .from("orders")
-        .upsert(rows, { onConflict: "business_id,shopify_order_id", ignoreDuplicates: true })
-        .select("id")
-      if (error) throw error
-      added += data?.length ?? 0
-
-      // Remember how far we got, so the next fetch only asks for newer orders.
-      const newest = orders.reduce((max, o) => (o.createdAt > max ? o.createdAt : max), orders[0].createdAt)
-      const { error: bookmarkError } = await ctx.supabase
-        .from("businesses")
-        .update({ shopify_last_order_created_at: newest })
-        .eq("id", ctx.business.id)
-      if (bookmarkError) throw bookmarkError
-    })
-  } catch (e) {
+  const { added, error } = await importNewOrders(ctx, creds)
+  if (error) {
     refresh()
-    return fail(added ? `Fetched ${added} new orders, then stopped: ${errorMessage(e)}` : errorMessage(e))
+    return fail(added ? `Fetched ${added} new orders, then stopped: ${errorMessage(error)}` : errorMessage(error))
   }
 
   // First fetch: recover consignment IDs of parcels booked before DakghorOS from Steadfast's payment history.
@@ -323,6 +289,7 @@ async function pushToShopify(
   status: OrderStatus,
   why: string,
 ): Promise<PaymentStatus | null | void> {
+  if (order.shopify_order_id === null) return // not a Shopify order, so there is nothing to change there
   if (status === "complete") {
     await markFulfilledAndDelivered(creds, await token(), order.shopify_order_id, {
       number: order.steadfast_tracking_code,
@@ -550,9 +517,9 @@ export async function updateStatusesAction(input: {
       if (wantsCancel) {
         const { creds, token } = await shopify()
         usedShopify = true
-        const result = await cancelOrder(creds, await token(), o.shopify_order_id, "Cancelled by hand in DakghorOS")
+        const result = await pushToShopify(creds, token, o, "cancelled", "set by hand in DakghorOS")
         change.order_status = "cancelled"
-        change.payment_status = result ?? (isPaid(o.payment_status) ? "refunded" : "voided")
+        change.payment_status = result || (isPaid(o.payment_status) ? "refunded" : "voided")
       } else {
         if (target && o.order_status !== target) {
           const { creds, token } = await shopify()
@@ -564,7 +531,7 @@ export async function updateStatusesAction(input: {
           if (isPaid(newPayment) && !isPaid(o.payment_status) && o.order_status !== "cancelled") {
             const { creds, token } = await shopify()
             usedShopify = true
-            await markAsPaid(creds, await token(), o.shopify_order_id)
+            if (o.shopify_order_id !== null) await markAsPaid(creds, await token(), o.shopify_order_id)
           } else if (newPayment === "unpaid" && isPaid(o.payment_status)) {
             problems.push(`${o.order_number}: Shopify can't mark a paid order unpaid, so that change is in DakghorOS only.`)
           }
@@ -634,6 +601,7 @@ export async function updatePricingAction(input: {
     .maybeSingle()
   if (error) return fail(errorMessage(error))
   if (!order) return fail("Order not found.")
+  if (order.shopify_order_id === null) return fail("This order isn't in Shopify, so its price can't be changed here.")
   if (!pricingEditable(order)) {
     return fail(
       order.sent_to_steadfast_at

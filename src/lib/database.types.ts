@@ -99,6 +99,47 @@ export type Database = {
         }
         Relationships: []
       }
+      job_runs: {
+        Row: {
+          business_id: string
+          file: string | null
+          file_bytes: number | null
+          finished_at: string
+          id: string
+          job: string
+          message: string
+          ok: boolean
+        }
+        Insert: {
+          business_id: string
+          file?: string | null
+          file_bytes?: number | null
+          finished_at?: string
+          id?: string
+          job: string
+          message: string
+          ok: boolean
+        }
+        Update: {
+          business_id?: string
+          file?: string | null
+          file_bytes?: number | null
+          finished_at?: string
+          id?: string
+          job?: string
+          message?: string
+          ok?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "job_runs_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       orders: {
         Row: {
           address: string
@@ -120,7 +161,8 @@ export type Database = {
           shipping_title: string | null
           shopify_discount: number
           shopify_created_at: string
-          shopify_order_id: number
+          shopify_order_id: number | null
+          source: string
           steadfast_checked_at: string | null
           printed_at: string | null
           steadfast_consignment_id: number | null
@@ -149,7 +191,8 @@ export type Database = {
           shipping_title?: string | null
           shopify_discount?: number
           shopify_created_at: string
-          shopify_order_id: number
+          shopify_order_id?: number | null
+          source?: string
           steadfast_checked_at?: string | null
           printed_at?: string | null
           steadfast_consignment_id?: number | null
@@ -178,7 +221,8 @@ export type Database = {
           shipping_title?: string | null
           shopify_discount?: number
           shopify_created_at?: string
-          shopify_order_id?: number
+          shopify_order_id?: number | null
+          source?: string
           steadfast_checked_at?: string | null
           printed_at?: string | null
           steadfast_consignment_id?: number | null
@@ -272,7 +316,12 @@ export type Database = {
       }
     }
     Views: { [_ in never]: never }
-    Functions: { [_ in never]: never }
+    Functions: {
+      backup_tables: {
+        Args: never
+        Returns: { table_name: string; key_column: string; row_count: number }[]
+      }
+    }
     Enums: {
       order_status: "pending" | "hold" | "processing" | "complete" | "cancelled"
       payment_status: "unpaid" | "paid_bkash" | "paid_cod" | "voided" | "refunded" | "partially_refunded"
@@ -287,3 +336,4 @@ export type OrderStatus = Database["public"]["Enums"]["order_status"]
 export type PaymentStatus = Database["public"]["Enums"]["payment_status"]
 export type PayoutRow = Database["public"]["Tables"]["steadfast_payouts"]["Row"]
 export type PayoutItemRow = Database["public"]["Tables"]["steadfast_payout_items"]["Row"]
+export type JobRunRow = Database["public"]["Tables"]["job_runs"]["Row"]

@@ -5,7 +5,7 @@ I run an online shop, and every day I was copying orders from Shopify into Stead
 ## ✨ What it does
 
 - 🧭 A dashboard layout with a sidebar: **Dashboard** (orders to send, in delivery, money waiting for payout, last payout, this month), **Orders**, **Finance** and **Settings**.
-- 🛍️ **Fetch Orders** pulls orders from Shopify. The first time it brings in everything, after that only new orders. Fulfilled orders come in as Complete, paid ones as Paid (COD) or Paid (bKash).
+- 🛍️ **Fetch Orders** pulls orders from Shopify. The first time it brings in everything, after that only new orders. New orders also come in on their own the moment they are placed, and an order cancelled in Shopify turns Cancelled here if it is not booked yet. Fulfilled orders come in as Complete, paid ones as Paid (COD) or Paid (bKash).
 - 🚚 **Send** books the selected orders as Steadfast parcels in one go (COD is the order total, or 0 when it's already paid). For an order with any discount, the COD Steadfast collects (and the printed sticker) is rounded up to the next multiple of 5, e.g. Tk 1,588.80 becomes Tk 1,590. DakghorOS and Shopify keep the exact total.
 - 🔄 **Sync Order Status** checks Pending and Processing orders in Steadfast. Delivered ones become Complete and get fulfilled + delivered in Shopify, cancelled, partly delivered or deleted ones get cancelled in both.
 - 💰 **Payments sync automatically.** Sync Order Status also reads your Steadfast payouts. Once Steadfast pays a payout, its delivered orders turn Paid (COD) in DakghorOS and Shopify. The Finance page lists every payout (collected, delivery charge, COD charge, what you received) and the parcels in it.
@@ -16,7 +16,8 @@ I run an online shop, and every day I was copying orders from Shopify into Stead
 - ✉️ Customer emails come in from Shopify and go to Steadfast with the parcel.
 - ✅ Bulk update payment status (Unpaid, Paid (bKash), Paid (COD)) and order status (Pending, Hold, Processing, Complete, Cancelled). Setting Complete or Cancelled updates Shopify too.
 - 💳 Payment status follows Shopify too: cancelled orders become Voided (never paid) or Refunded (paid), and partly refunded orders show Partially refunded. Picking Voided or Refunded cancels the order in Shopify, which voids or refunds it and emails the customer. Filter the list by order status and payment status.
-- ⚙️ Settings in four tabs: Profile (your photo, name, email), Business (logo, name, website, invoice footer), Integrations (Shopify and Steadfast, with step-by-step setup help) and Security (change your password with your current one, or get a reset link). Your photo and logo show in the sidebar.
+- ⚙️ Settings in five tabs: Profile (your photo, name, email), Business (logo, name, website, invoice footer), Integrations (Shopify and Steadfast, with step-by-step setup help), Backups and Security (change your password with your current one, or get a reset link). Your photo and logo show in the sidebar.
+- 💾 Every night the whole database is saved to private storage, and you can download any backup or make one yourself in Settings.
 - 📅 The orders list shows when each order was placed (from Shopify, in Bangladesh time).
 - 📱 Works on phones too.
 
@@ -27,11 +28,12 @@ I run an online shop, and every day I was copying orders from Shopify into Stead
 - Supabase (Auth and Postgres with row level security)
 - Shopify Admin GraphQL API and the Steadfast Courier API
 - Web Bluetooth (TSPL commands) for printing
-- Hosted on Vercel
+- Hosted on Vercel (Schedules for the nightly job, private Blob storage for backups)
 
 ## 🔒 How data is kept safe
 
-- Every account is one business, and Postgres row level security keeps each business's orders separate.
+- It is made for one shop with one login, so sign-ups are closed. Postgres row level security keeps the data closed to everyone else.
+- Shopify's webhooks are checked by their signature, and the nightly job has no public address.
 - API secrets are encrypted with AES-256-GCM before they are saved, and they never reach the browser.
 
 ## 🚀 Run it locally

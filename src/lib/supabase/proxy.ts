@@ -3,7 +3,8 @@ import { NextResponse, type NextRequest } from "next/server"
 
 import type { Database } from "@/lib/database.types"
 
-const PUBLIC_PATHS = ["/login", "/register", "/check-email", "/auth", "/forgot-password"]
+// Webhooks carry no session: their route checks the sender's signature instead.
+const PUBLIC_PATHS = ["/login", "/auth", "/forgot-password", "/api/webhooks"]
 
 /** Refreshes the Supabase session cookie and redirects signed-out visitors to the login page. */
 export async function updateSession(request: NextRequest) {
@@ -39,7 +40,7 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(url)
   }
 
-  if (signedIn && (path === "/login" || path === "/register")) {
+  if (signedIn && path === "/login") {
     const url = request.nextUrl.clone()
     url.pathname = "/dashboard"
     url.search = ""

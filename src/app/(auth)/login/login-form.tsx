@@ -48,12 +48,6 @@ export function LoginForm() {
           <Button type="submit" size="lg" className="h-10" disabled={pending}>
             {pending ? "Logging in…" : "Log in"}
           </Button>
-          <p className="text-center text-sm text-muted-foreground">
-            New here?{" "}
-            <Link href="/register" className="font-medium text-foreground underline-offset-4 hover:underline">
-              Create an account
-            </Link>
-          </p>
         </form>
       </CardContent>
     </Card>

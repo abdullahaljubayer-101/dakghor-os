@@ -98,39 +98,51 @@ export async function getShopName(creds: ShopifyCredentials): Promise<string> {
   return data.shop.name
 }
 
+const ORDER_FIELDS = /* GraphQL */ `
+  fragment OrderFields on Order {
+    legacyResourceId
+    name
+    createdAt
+    cancelledAt
+    displayFinancialStatus
+    displayFulfillmentStatus
+    paymentGatewayNames
+    note
+    email
+    phone
+    currentTotalPriceSet { shopMoney { amount } }
+    totalPriceSet { shopMoney { amount } }
+    totalDiscountsSet { shopMoney { amount } }
+    shippingAddress { name phone address1 address2 city zip }
+    billingAddress { name phone }
+    shippingLine { title discountedPriceSet { shopMoney { amount } } }
+    lineItems(first: 100) {
+      nodes {
+        name
+        quantity
+        currentQuantity
+        originalUnitPriceSet { shopMoney { amount } }
+        discountedTotalSet { shopMoney { amount } }
+      }
+    }
+  }
+`
+
 const ORDERS_QUERY = /* GraphQL */ `
   query Orders($after: String, $query: String) {
     orders(first: 100, after: $after, sortKey: CREATED_AT, query: $query) {
       pageInfo { hasNextPage endCursor }
-      nodes {
-        legacyResourceId
-        name
-        createdAt
-        cancelledAt
-        displayFinancialStatus
-        displayFulfillmentStatus
-        paymentGatewayNames
-        note
-        email
-        phone
-        currentTotalPriceSet { shopMoney { amount } }
-        totalPriceSet { shopMoney { amount } }
-        totalDiscountsSet { shopMoney { amount } }
-        shippingAddress { name phone address1 address2 city zip }
-        billingAddress { name phone }
-        shippingLine { title discountedPriceSet { shopMoney { amount } } }
-        lineItems(first: 100) {
-          nodes {
-            name
-            quantity
-            currentQuantity
-            originalUnitPriceSet { shopMoney { amount } }
-            discountedTotalSet { shopMoney { amount } }
-          }
-        }
-      }
+      nodes { ...OrderFields }
     }
   }
+  ${ORDER_FIELDS}
+`
+
+const ORDER_QUERY = /* GraphQL */ `
+  query Order($id: ID!) {
+    order(id: $id) { ...OrderFields }
+  }
+  ${ORDER_FIELDS}
 `
 
 interface ShopifyOrderNode {
@@ -272,6 +284,47 @@ export async function fetchOrdersSince(
     after = data.orders.pageInfo.hasNextPage ? data.orders.pageInfo.endCursor : null
   } while (after)
   return total
+}
+
+/** One order as it is in Shopify right now, or null when Shopify doesn't have it. */
+export async function fetchOrder(creds: ShopifyCredentials, shopifyOrderId: number): Promise<FetchedOrder | null> {
+  const token = await getAccessToken(creds)
+  const data = await graphql<{ order: ShopifyOrderNode | null }>(creds, token, ORDER_QUERY, { id: orderGid(shopifyOrderId) })
+  return data.order ? toFetchedOrder(data.order) : null
+}
+
+// ---------- Webhooks ----------
+
+/** Shopify calls DakghorOS on these. A cancelled order must not be packed and sent. */
+const WEBHOOK_TOPICS = ["ORDERS_CREATE", "ORDERS_CANCELLED"] as const
+
+/** Makes sure Shopify calls `uri` on every topic above. Returns the topics that had to be added. */
+export async function ensureWebhooks(creds: ShopifyCredentials, uri: string): Promise<string[]> {
+  const token = await getAccessToken(creds)
+  const data = await graphql<{ webhookSubscriptions: { nodes: { topic: string; uri: string }[] } }>(
+    creds,
+    token,
+    `query Webhooks { webhookSubscriptions(first: 100) { nodes { topic uri } } }`,
+    {},
+  )
+  const added: string[] = []
+  for (const topic of WEBHOOK_TOPICS) {
+    if (data.webhookSubscriptions.nodes.some((n) => n.topic === topic && n.uri === uri)) continue
+    const result = await graphql<{ webhookSubscriptionCreate: { userErrors: { message: string }[] } }>(
+      creds,
+      token,
+      `mutation AddWebhook($topic: WebhookSubscriptionTopic!, $webhookSubscription: WebhookSubscriptionInput!) {
+        webhookSubscriptionCreate(topic: $topic, webhookSubscription: $webhookSubscription) {
+          userErrors { message }
+        }
+      }`,
+      { topic, webhookSubscription: { uri, format: "JSON", includeFields: ["id"] } },
+    )
+    const errors = result.webhookSubscriptionCreate.userErrors
+    if (errors.length) throw new ShopifyError(`Shopify webhook: ${errors.map((e) => e.message).join("; ")}`)
+    added.push(topic)
+  }
+  return added
 }
 
 // ---------- Writing statuses back to Shopify ----------

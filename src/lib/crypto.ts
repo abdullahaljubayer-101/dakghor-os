@@ -1,6 +1,6 @@
 import "server-only"
 
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto"
+import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto"
 
 // AES-256-GCM encryption for API secrets saved in the database.
 // Stored format: v1:<iv>:<auth tag>:<ciphertext>, each part base64.
@@ -26,4 +26,12 @@ export function decryptSecret(stored: string): string {
   const decipher = createDecipheriv("aes-256-gcm", key(), Buffer.from(iv, "base64"))
   decipher.setAuthTag(Buffer.from(tag, "base64"))
   return Buffer.concat([decipher.update(Buffer.from(data, "base64")), decipher.final()]).toString("utf8")
+}
+
+/**
+ * The key background jobs send to the database. It's derived from the encryption key, so there's no extra
+ * secret to look after; the database only stores its SHA-256 hash (private.job_key).
+ */
+export function jobKey(): string {
+  return createHmac("sha256", key()).update("dakghor-jobs-v1").digest("hex")
 }

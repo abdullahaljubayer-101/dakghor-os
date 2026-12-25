@@ -35,11 +35,19 @@ async function SettingsContent({ searchParams }: { searchParams: PageProps<"/set
   const { tab } = await searchParams
   const initialTab: SettingsTab = isSettingsTab(tab) ? tab : "profile"
   const { supabase, user, business } = await requireBusiness()
-  const { data: secrets } = await supabase
-    .from("business_secrets")
-    .select("shopify_client_secret, steadfast_api_key, steadfast_secret_key")
-    .eq("business_id", business.id)
-    .maybeSingle()
+  const [{ data: secrets }, { data: runs }] = await Promise.all([
+    supabase
+      .from("business_secrets")
+      .select("shopify_client_secret, steadfast_api_key, steadfast_secret_key")
+      .eq("business_id", business.id)
+      .maybeSingle(),
+    supabase
+      .from("job_runs")
+      .select("id, job, ok, message, file, file_bytes, finished_at")
+      .eq("business_id", business.id)
+      .order("finished_at", { ascending: false })
+      .limit(60), // two jobs a night, so 30 days
+  ])
 
   return (
     <SettingsForms
@@ -60,6 +68,7 @@ async function SettingsContent({ searchParams }: { searchParams: PageProps<"/set
         logoUrl: business.logo_url,
         avatarUrl: business.owner_avatar_url,
       }}
+      runs={runs ?? []}
       initialTab={initialTab}
     />
   )
