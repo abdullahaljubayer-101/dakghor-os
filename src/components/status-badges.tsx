@@ -17,6 +17,7 @@ const PAYMENT_STYLES: Record<PaymentStatus, string> = {
   voided: "bg-zinc-100 text-zinc-600 ring-zinc-500/20",
   refunded: "bg-violet-50 text-violet-700 ring-violet-600/20",
   partially_refunded: "bg-violet-50 text-violet-700 ring-violet-600/20",
+  delivery_paid: "bg-sky-50 text-sky-700 ring-sky-600/20",
 }
 
 const base = "inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset"

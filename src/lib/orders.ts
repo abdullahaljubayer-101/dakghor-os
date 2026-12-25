@@ -7,10 +7,16 @@ export const PAYMENT_STATUSES: { value: PaymentStatus; label: string }[] = [
   { value: "voided", label: "Voided" },
   { value: "refunded", label: "Refunded" },
   { value: "partially_refunded", label: "Partially refunded" },
+  { value: "delivery_paid", label: "Delivery paid" },
 ]
 
-/** What you can pick by hand. Voided / Refunded cancel the order; Partially refunded only comes from Shopify. */
-export const SETTABLE_PAYMENT_STATUSES = PAYMENT_STATUSES.filter((s) => s.value !== "partially_refunded")
+/**
+ * What you can pick by hand. Voided / Refunded cancel the order; Partially refunded only comes from Shopify, and
+ * Delivery paid from a refused parcel whose delivery charge was paid by bKash.
+ */
+export const SETTABLE_PAYMENT_STATUSES = PAYMENT_STATUSES.filter(
+  (s) => s.value !== "partially_refunded" && s.value !== "delivery_paid",
+)
 
 export const isPaid = (v: PaymentStatus) => v === "paid_bkash" || v === "paid_cod"
 
@@ -127,6 +133,11 @@ export const wasSent = (
   Boolean(order.sent_to_steadfast_at || order.steadfast_consignment_id) ||
   order.order_status === "processing" ||
   order.order_status === "complete"
+
+/** The customer pays for the delivery of a parcel they refuse: what stays here of the money they sent by bKash. */
+export const deliveryKept = (
+  order: Pick<OrderRow, "bkash_paid" | "delivery_charge" | "order_status" | "sent_to_steadfast_at" | "steadfast_consignment_id">,
+): number => (wasSent(order) ? Math.min(Number(order.bkash_paid), Number(order.delivery_charge)) : 0)
 
 /** What the rider collects: the total less what already came in by bKash, and 0 once it's paid. */
 export function codAmount(order: Pick<OrderRow, "payment_status" | "total_amount" | "bkash_paid">): number {

@@ -18,6 +18,8 @@ export function OrderAmounts({ order }: { order: OrderRow }) {
   const codeOff = Math.round((products - itemsSubtotal(order)) * 100) / 100
   const delivery = Number(order.delivery_charge)
   const paid = Number(order.bkash_paid)
+  const kept = Number(order.bkash_kept)
+  const cancelled = order.order_status === "cancelled" && ["refunded", "delivery_paid"].includes(order.payment_status)
   const due = Math.round((Number(order.total_amount) - paid) * 100) / 100
   const canPay = order.payment_status === "unpaid" && order.order_status !== "cancelled" && order.shopify_order_id !== null && due > 0
 
@@ -30,6 +32,8 @@ export function OrderAmounts({ order }: { order: OrderRow }) {
         {Number(order.discount) > 0 && <Row label="Discount" value={`− ${formatTaka(Number(order.discount))}`} />}
         <Row label="Order total" value={formatTaka(Number(order.total_amount))} strong />
         {paid > 0 && <Row label="Paid by bKash" value={formatTaka(paid)} />}
+        {kept > 0 && <Row label="Kept for the delivery" value={formatTaka(kept)} />}
+        {cancelled && paid > kept && <Row label="Sent back by bKash" value={formatTaka(paid - kept)} />}
         <Row label="Rider collects (COD)" value={formatTaka(courierCodAmount(order))} muted />
       </dl>
       {canPay && <BkashPayment key={order.updated_at} orderId={order.id} due={due} />}

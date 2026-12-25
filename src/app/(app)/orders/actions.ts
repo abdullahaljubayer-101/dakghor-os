@@ -24,6 +24,7 @@ import {
   ShopifyError,
   type CancelResult,
 } from "@/lib/integrations/shopify"
+import { recordBkashRefund } from "@/lib/integrations/shopify-orders"
 import {
   bulkCreateOrders,
   getBalance,
@@ -36,6 +37,8 @@ import {
 import {
   bookingDetails,
   courierCodAmount,
+  deliveryKept,
+  formatTaka,
   fullAddress,
   isOrderStatus,
   isPaid,
@@ -240,10 +243,17 @@ async function pushToShopify(
   token: () => Promise<string>,
   order: Pick<
     OrderRow,
-    "shopify_order_id" | "steadfast_tracking_code" | "order_status" | "sent_to_steadfast_at" | "steadfast_consignment_id"
+    | "shopify_order_id"
+    | "steadfast_tracking_code"
+    | "order_status"
+    | "sent_to_steadfast_at"
+    | "steadfast_consignment_id"
+    | "bkash_paid"
   >,
   status: OrderStatus,
   why: string,
+  /** Cancelling: how much of the bKash money stays here for the delivery. The rest goes back to the customer. */
+  keep = 0,
 ): Promise<CancelResult | void> {
   if (order.shopify_order_id === null) return // not a Shopify order, so there is nothing to change there
   if (status === "complete") {
@@ -252,22 +262,51 @@ async function pushToShopify(
     })
   } else if (status === "cancelled") {
     // A parcel that already left isn't on the shelf: its products go back into stock when it's received.
-    return cancelOrder(creds, await token(), order.shopify_order_id, `Cancelled by DakghorOS: ${why}`, !wasSent(order))
+    const note = `Cancelled by DakghorOS: ${why}`
+    const result = await cancelOrder(creds, await token(), order.shopify_order_id, note, !wasSent(order), keep === 0)
+    const back = Math.round((Number(order.bkash_paid) - keep) * 100) / 100
+    if (keep > 0 && back > 0 && (!result.already || !result.payment)) {
+      // The order is cancelled by now, so a refund Shopify refuses must not stop the rest.
+      try {
+        await recordBkashRefund(creds, await token(), order.shopify_order_id, back)
+      } catch (e) {
+        result.refundProblem = `cancelled, but Shopify did not record the ${formatTaka(back)} refund: ${errorMessage(e)}`
+      }
+    }
+    return result
   } else {
     await setFulfillmentStage(creds, await token(), order.shopify_order_id, status)
   }
 }
 
 /** What a cancelled order becomes here. `waiting`: its parcel is on the way back and has to be received. */
-function cancelledChange(order: OrderRow | CancelFields, result: CancelResult | void) {
+function cancelledChange(order: OrderRow | CancelFields, result: CancelResult | void, keep: number) {
+  // Everything was already sent back from Shopify, so nothing was kept.
+  const kept = result?.already && result.payment === "refunded" ? 0 : keep
   return {
     order_status: "cancelled" as const,
-    payment_status: order.bkash_paid > 0 // part of it was paid, so that part is sent back
+    bkash_kept: kept,
+    payment_status: kept > 0
+      ? ("delivery_paid" as const)
+      : order.bkash_paid > 0 // part of it was paid, so that part is sent back
       ? ("refunded" as const)
       : result?.payment || (isPaid(order.payment_status) ? ("refunded" as const) : ("voided" as const)),
     return_state: wasSent(order) && (!result || result.restocked === "no") ? "waiting" : null,
   }
 }
+
+/** What the user has to know about the bKash money of a cancelled order; null when there was none. */
+function bkashNote(order: Pick<OrderRow, "order_number" | "bkash_paid">, kept: number): string | null {
+  const paid = Number(order.bkash_paid)
+  if (!paid) return null
+  const back = Math.round((paid - kept) * 100) / 100
+  return (
+    ` ${order.order_number}:` +
+    (kept ? ` ${formatTaka(kept)} kept for the delivery.` : "") +
+    (back ? ` Send ${formatTaka(back)} back by bKash.` : "")
+  )
+}
+
 type CancelFields = Pick<OrderRow, "bkash_paid" | "payment_status" | "order_status" | "sent_to_steadfast_at" | "steadfast_consignment_id">
 
 async function loadOrders(ctx: SessionContext, status: OrderStatus): Promise<OrderRow[]> {
@@ -318,6 +357,7 @@ export async function syncOrderStatusAction(): Promise<ActionResult> {
   const problems: string[] = []
   let stopped: string | null = null
   let rejectedThisRun = 0
+  let bkashNotes = ""
 
   async function check(order: OrderRow) {
     if (stopped) return void counts.unchecked++
@@ -344,9 +384,14 @@ export async function syncOrderStatusAction(): Promise<ActionResult> {
       let cancelled: ReturnType<typeof cancelledChange> | null = null
       if (status === "complete" || status === "cancelled") {
         try {
-          const result = await pushToShopify(shopCreds!, token, order, status, `Steadfast says ${lookup.deliveryStatus.replaceAll("_", " ")}`)
+          // "unknown" is a parcel deleted before Steadfast took it, so there was no delivery to pay for.
+          const keep = status === "cancelled" && lookup.deliveryStatus !== "unknown" ? deliveryKept(order) : 0
+          const why = `Steadfast says ${lookup.deliveryStatus.replaceAll("_", " ")}`
+          const result = await pushToShopify(shopCreds!, token, order, status, why, keep)
           if (status === "cancelled") {
-            cancelled = cancelledChange(order, result)
+            cancelled = cancelledChange(order, result, keep)
+            if (result?.refundProblem) problems.push(`${order.order_number}: ${result.refundProblem}`)
+            bkashNotes += bkashNote(order, cancelled.bkash_kept) ?? ""
             if (result?.restocked === "now") await recordOrderStock(ctx, shopCreds!, [order.id], "cancel")
           }
         } catch (e) {
@@ -415,6 +460,7 @@ export async function syncOrderStatusAction(): Promise<ActionResult> {
         "."
       : "No Pending or Processing orders to check.") +
     paymentNote +
+    bkashNotes +
     (counts.unchecked && !stopped
       ? ` ${counts.unchecked} left for the next run, to keep your Steadfast keys from being locked. Run Sync again in about 5 minutes.`
       : "")
@@ -442,6 +488,7 @@ export async function updateStatusesAction(input: {
   const newPayment = paymentStatus && isPaymentStatus(paymentStatus) ? paymentStatus : null
   const target = orderStatus && isOrderStatus(orderStatus) ? orderStatus : null
   if (newPayment === "partially_refunded") return fail("Partially refunded only comes from Shopify.")
+  if (newPayment === "delivery_paid") return fail("Delivery paid is set when a parcel comes back and its delivery was paid by bKash.")
   // Voided and Refunded mean the order is cancelled (that's how Shopify voids or refunds it).
   const cancelsByPayment = newPayment === "voided" || newPayment === "refunded"
   if (cancelsByPayment && target && target !== "cancelled") {
@@ -459,7 +506,7 @@ export async function updateStatusesAction(input: {
   // Every change Shopify can show is made there first; an order Shopify refuses is left unchanged here.
   // Shopify can't take a paid order back to unpaid, so that change stays in DakghorOS only.
   const problems: string[] = []
-  type Change = Partial<Pick<OrderRow, "payment_status" | "order_status" | "return_state" | "bkash_paid" | "booked">>
+  type Change = Partial<Pick<OrderRow, "payment_status" | "order_status" | "return_state" | "bkash_paid" | "bkash_kept" | "booked">>
   const updates: { id: string; change: Change }[] = []
   let creds: ShopifyCredentials | null | undefined
   let token: (() => Promise<string>) | null = null
@@ -472,6 +519,7 @@ export async function updateStatusesAction(input: {
     return { creds, token }
   }
   let usedShopify = false
+  let bkashNotes = ""
 
   await eachLimit(orders, 4, async (o) => {
     const wantsCancel = (target === "cancelled" || cancelsByPayment) && o.order_status !== "cancelled"
@@ -486,8 +534,13 @@ export async function updateStatusesAction(input: {
       if (wantsCancel) {
         const { creds, token } = await shopify()
         usedShopify = true
-        const result = await pushToShopify(creds, token, o, "cancelled", "set by hand in DakghorOS")
-        Object.assign(change, cancelledChange(o, result))
+        // Choosing Refunded sends everything back; Cancelled keeps the delivery charge of a parcel that was sent.
+        const keep = newPayment === "refunded" ? 0 : deliveryKept(o)
+        const result = await pushToShopify(creds, token, o, "cancelled", "set by hand in DakghorOS", keep)
+        const cancelled = cancelledChange(o, result, keep)
+        Object.assign(change, cancelled)
+        if (result?.refundProblem) problems.push(`${o.order_number}: ${result.refundProblem}`)
+        bkashNotes += bkashNote(o, cancelled.bkash_kept) ?? ""
         if (result?.restocked === "now") await recordOrderStock(ctx, creds, [o.id], "cancel")
       } else {
         if (target && o.order_status !== target) {
@@ -529,7 +582,7 @@ export async function updateStatusesAction(input: {
   }
 
   refresh()
-  const message = `Updated ${n} order${n === 1 ? "" : "s"}${usedShopify ? " (Shopify too)" : ""}.`
+  const message = `Updated ${n} order${n === 1 ? "" : "s"}${usedShopify ? " (Shopify too)" : ""}.${bkashNotes}`
   const blocking = problems.filter((p) => !p.includes("DakghorOS only"))
   return { ok: blocking.length === 0 && n > 0, message: n ? message : "Nothing was updated.", details: problems }
 }

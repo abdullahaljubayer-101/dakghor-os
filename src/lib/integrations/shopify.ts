@@ -510,18 +510,23 @@ export async function markFulfilledAndDelivered(
 export interface CancelResult {
   /** Voided when nothing was paid, Refunded when it was. */
   payment: PaymentStatus | null
+  /** It was cancelled in Shopify before, so nothing was done now. */
+  already: boolean
+  /** The order was cancelled, but the part to send back could not be recorded. */
+  refundProblem?: string
   /** Whether the products went back into stock: just now, earlier (it was already cancelled there), or not. */
   restocked: "now" | "before" | "no"
 }
 
 function alreadyCancelled(state: OrderState): CancelResult {
   const back = state.refunds.some((r) => r.refundLineItems.nodes.some((l) => l.restockType !== "NO_RESTOCK"))
-  return { payment: refundStatus(state.displayFinancialStatus), restocked: back ? "before" : "no" }
+  return { payment: refundStatus(state.displayFinancialStatus), restocked: back ? "before" : "no", already: true }
 }
 
 /**
  * Cancels the order: refunds whatever was paid to the original payment method and emails the customer. `restock`
  * puts the items back into stock; a parcel that already left only comes back into stock once it's received.
+ * With `refund` off no money goes back, so the caller can send back a part.
  * Does nothing if it's already cancelled in Shopify.
  */
 export async function cancelOrder(
@@ -530,6 +535,7 @@ export async function cancelOrder(
   shopifyOrderId: number,
   staffNote: string,
   restock: boolean,
+  refund = true,
 ): Promise<CancelResult> {
   const state = await orderState(creds, token, shopifyOrderId)
   if (state.cancelledAt) return alreadyCancelled(state)
@@ -539,11 +545,11 @@ export async function cancelOrder(
   const reopened = state.fulfillmentOrders.nodes.filter((f) => f.status === "IN_PROGRESS").map((f) => f.id)
   try {
     for (const id of reopened) await openFulfillmentOrder(creds, token, id)
-    return await runCancel(creds, token, shopifyOrderId, staffNote, restock)
+    return await runCancel(creds, token, shopifyOrderId, staffNote, restock, refund)
   } catch (e) {
     // Not cancelled after all: put "In progress" back so Shopify still matches DakghorOS.
     const now = await orderState(creds, token, shopifyOrderId).catch(() => null)
-    if (now?.cancelledAt) return { payment: refundStatus(now.displayFinancialStatus), restocked: restock ? "now" : "no" }
+    if (now?.cancelledAt) return { payment: refundStatus(now.displayFinancialStatus), restocked: restock ? "now" : "no", already: false }
     for (const id of reopened) await reportFulfillmentProgress(creds, token, id).catch(() => {})
     throw e
   }
@@ -555,6 +561,7 @@ async function runCancel(
   shopifyOrderId: number,
   staffNote: string,
   restock: boolean,
+  refund = true,
 ): Promise<CancelResult> {
   const data = await graphql<{
     orderCancel: { job: { id: string; done: boolean } | null; orderCancelUserErrors: { message: string }[] }
@@ -562,12 +569,12 @@ async function runCancel(
     creds,
     token,
     /* GraphQL */ `
-      mutation Cancel($orderId: ID!, $staffNote: String, $restock: Boolean!) {
+      mutation Cancel($orderId: ID!, $staffNote: String, $restock: Boolean!, $refund: Boolean!) {
         orderCancel(
           orderId: $orderId
           reason: OTHER
           restock: $restock
-          refundMethod: { originalPaymentMethodsRefund: true }
+          refundMethod: { originalPaymentMethodsRefund: $refund }
           notifyCustomer: true
           staffNote: $staffNote
         ) {
@@ -576,7 +583,7 @@ async function runCancel(
         }
       }
     `,
-    { orderId: orderGid(shopifyOrderId), staffNote: staffNote.slice(0, 255), restock },
+    { orderId: orderGid(shopifyOrderId), staffNote: staffNote.slice(0, 255), restock, refund },
   )
   userErrors(data.orderCancel.orderCancelUserErrors)
 
@@ -584,7 +591,7 @@ async function runCancel(
   // and hand back the payment status it ends on (Voided when nothing was paid, Refunded when it was).
   for (let i = 0; i < 15; i++) {
     const after = await orderState(creds, token, shopifyOrderId)
-    if (after.cancelledAt) return { payment: refundStatus(after.displayFinancialStatus), restocked: restock ? "now" : "no" }
+    if (after.cancelledAt) return { payment: refundStatus(after.displayFinancialStatus), restocked: restock ? "now" : "no", already: false }
     await new Promise((r) => setTimeout(r, 1000))
   }
   throw new ShopifyError("Shopify took the cancel request but didn't cancel the order. Open it in Shopify to see why.")

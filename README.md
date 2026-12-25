@@ -16,6 +16,7 @@ I run an online shop, and every day I was copying orders from Shopify into Stead
 - ✏️ **Edit an order** until it is delivered: add or remove products, change how many, fix the customer's name, phone or address. Shopify and the stock change with it. Steadfast can't be updated from outside, so if the parcel is already booked the order page shows what to change there.
 - 📞 **New order** for customers who order in chat or by phone. It is made in Shopify too, and a returning customer is found by their phone number.
 - 📱 Money sent by bKash can cover a part of the order, and the rider collects only what is left.
+- ↩️ If a customer refuses the parcel, the delivery charge they paid by bKash stays here and only the rest is refunded.
 - 🔄 Changes you make in DakghorOS go to Shopify too wherever Shopify allows it: delivery and discount (the customer gets Shopify's updated-order email), Hold, Processing (shown as In progress), Pending, Complete, Cancelled and marking an order Paid.
 - ✉️ Customer emails come in from Shopify and go to Steadfast with the parcel.
 - ✅ Bulk update payment status (Unpaid, Paid (bKash), Paid (COD)) and order status (Pending, Hold, Processing, Complete, Cancelled). Setting Complete or Cancelled updates Shopify too.

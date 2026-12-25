@@ -149,6 +149,7 @@ export type Database = {
           returned_at: string | null
           kept_cost: number
           bkash_paid: number
+          bkash_kept: number
           booked: Json | null
           address: string
           business_id: string
@@ -187,6 +188,7 @@ export type Database = {
           returned_at?: string | null
           kept_cost?: number
           bkash_paid?: number
+          bkash_kept?: number
           booked?: Json | null
           address?: string
           business_id: string
@@ -225,6 +227,7 @@ export type Database = {
           returned_at?: string | null
           kept_cost?: number
           bkash_paid?: number
+          bkash_kept?: number
           booked?: Json | null
           address?: string
           business_id?: string
@@ -680,7 +683,7 @@ export type Database = {
     }
     Enums: {
       order_status: "pending" | "hold" | "processing" | "complete" | "cancelled"
-      payment_status: "unpaid" | "paid_bkash" | "paid_cod" | "voided" | "refunded" | "partially_refunded"
+      payment_status: "unpaid" | "paid_bkash" | "paid_cod" | "voided" | "refunded" | "partially_refunded" | "delivery_paid"
     }
     CompositeTypes: { [_ in never]: never }
   }
