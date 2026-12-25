@@ -151,6 +151,7 @@ async function saveEdit(ctx: SessionContext, creds: ShopifyCredentials, order: O
       items_linked: true,
       shipping_title: change.deliveryTitle,
       delivery_charge: change.deliveryCharge,
+      ...(change.deliveryCharge > 0 ? { usual_delivery: change.deliveryCharge } : {}),
       discount: change.discount,
       shopify_discount: Math.round((freeDelivery + Math.max(0, gross(fetched.items) - subtotal)) * 100) / 100,
       total_amount: total,

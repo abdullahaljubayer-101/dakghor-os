@@ -20,6 +20,7 @@ async function addOrders(ctx: BusinessContext, orders: FetchedOrder[]): Promise<
     city: o.city,
     shipping_title: o.shippingTitle,
     delivery_charge: o.deliveryCharge,
+    usual_delivery: o.usualDelivery,
     shopify_discount: o.shopifyDiscount,
     email: o.email,
     customer_note: o.customerNote,

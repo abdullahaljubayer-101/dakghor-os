@@ -134,10 +134,33 @@ export const wasSent = (
   order.order_status === "processing" ||
   order.order_status === "complete"
 
-/** The customer pays for the delivery of a parcel they refuse: what stays here of the money they sent by bKash. */
+/** What the delivery costs without free delivery: from Shopify, or by the address when Shopify didn't say. */
+export function usualDelivery(order: Pick<OrderRow, "delivery_charge" | "usual_delivery" | "address" | "city">): number {
+  const known = Number(order.delivery_charge) || Number(order.usual_delivery)
+  if (known) return known
+  const where = `${order.city} ${order.address}`
+  const [inside, sub, outside] = DELIVERY_OPTIONS
+  if (/savar|ashulia|gazipur|narayanganj|keraniganj|tongi/i.test(where)) return sub.charge
+  return /dhaka|uttara|mirpur|gulshan|banani|dhanmondi|mohammadpur|badda|\b1[23]\d\d\b/i.test(where) ? inside.charge : outside.charge
+}
+
+/**
+ * The customer pays for the delivery of a parcel they refuse, also when it was going to be free: what stays here of
+ * the money they sent by bKash.
+ */
 export const deliveryKept = (
-  order: Pick<OrderRow, "bkash_paid" | "delivery_charge" | "order_status" | "sent_to_steadfast_at" | "steadfast_consignment_id">,
-): number => (wasSent(order) ? Math.min(Number(order.bkash_paid), Number(order.delivery_charge)) : 0)
+  order: Pick<
+    OrderRow,
+    | "bkash_paid"
+    | "delivery_charge"
+    | "usual_delivery"
+    | "address"
+    | "city"
+    | "order_status"
+    | "sent_to_steadfast_at"
+    | "steadfast_consignment_id"
+  >,
+): number => (wasSent(order) ? Math.min(Number(order.bkash_paid), usualDelivery(order)) : 0)
 
 /** What the rider collects: the total less what already came in by bKash, and 0 once it's paid. */
 export function codAmount(order: Pick<OrderRow, "payment_status" | "total_amount" | "bkash_paid">): number {

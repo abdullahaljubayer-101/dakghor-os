@@ -120,7 +120,7 @@ const ORDER_FIELDS = /* GraphQL */ `
     totalDiscountsSet { shopMoney { amount } }
     shippingAddress { name phone address1 address2 city zip }
     billingAddress { name phone }
-    shippingLine { title discountedPriceSet { shopMoney { amount } } }
+    shippingLine { title originalPriceSet { shopMoney { amount } } discountedPriceSet { shopMoney { amount } } }
     lineItems(first: 100) {
       nodes {
         name
@@ -175,7 +175,11 @@ interface ShopifyOrderNode {
     zip: string | null
   } | null
   billingAddress: { name: string | null; phone: string | null } | null
-  shippingLine: { title: string; discountedPriceSet: { shopMoney: { amount: string } } } | null
+  shippingLine: {
+    title: string
+    originalPriceSet: { shopMoney: { amount: string } }
+    discountedPriceSet: { shopMoney: { amount: string } }
+  } | null
   lineItems: {
     nodes: {
       name: string
@@ -206,6 +210,8 @@ export interface FetchedOrder {
   shippingTitle: string | null
   /** What the customer paid for delivery; 0 when Shopify gave free delivery. */
   deliveryCharge: number
+  /** The delivery price before free delivery; null when Shopify has none. */
+  usualDelivery: number | null
   /** Every discount Shopify gave (codes, automatic discounts, free delivery). */
   shopifyDiscount: number
   customerNote: string | null
@@ -260,6 +266,7 @@ function toFetchedOrder(n: ShopifyOrderNode): FetchedOrder {
     // Free delivery in Shopify (e.g. orders of Tk 1000+) becomes DakghorOS's "Free Delivery" option.
     shippingTitle: n.shippingLine ? (deliveryCharge(n) === 0 ? FREE_DELIVERY : n.shippingLine.title) : null,
     deliveryCharge: deliveryCharge(n),
+    usualDelivery: Number(n.shippingLine?.originalPriceSet.shopMoney.amount ?? 0) || null,
     shopifyDiscount: Number(n.totalDiscountsSet?.shopMoney.amount ?? 0),
     customerNote: n.note,
     email: n.email?.trim() || null,
