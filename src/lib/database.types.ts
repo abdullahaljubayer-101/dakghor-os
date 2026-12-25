@@ -153,6 +153,7 @@ export type Database = {
           booked: Json | null
           history: Json | null
           usual_delivery: number | null
+          shopify_paid_seen: boolean
           address: string
           business_id: string
           city: string
@@ -194,6 +195,7 @@ export type Database = {
           booked?: Json | null
           history?: Json | null
           usual_delivery?: number | null
+          shopify_paid_seen?: boolean
           address?: string
           business_id: string
           city?: string
@@ -235,6 +237,7 @@ export type Database = {
           booked?: Json | null
           history?: Json | null
           usual_delivery?: number | null
+          shopify_paid_seen?: boolean
           address?: string
           business_id?: string
           city?: string

@@ -13,6 +13,7 @@ import {
 import type { Json, OrderRow, OrderStatus } from "@/lib/database.types"
 import { eachLimit } from "@/lib/each-limit"
 import { importNewOrders } from "@/lib/order-import"
+import { refreshOrders } from "@/lib/order-refresh"
 import { saveConsignmentIds, syncPayouts } from "@/lib/payouts"
 import { recordOrderStock } from "@/lib/stock"
 import {
@@ -91,6 +92,17 @@ export async function fetchOrdersAction(): Promise<ActionResult> {
     return fail(added ? `Fetched ${added} new orders, then stopped: ${errorMessage(error)}` : errorMessage(error))
   }
 
+  // Orders that were already here may have been paid or changed in Shopify since.
+  let changed: string[] = []
+  if (!firstFetch) {
+    try {
+      changed = await refreshOrders(ctx, creds)
+    } catch (e) {
+      refresh()
+      return fail(`Fetched ${added} new order${added === 1 ? "" : "s"}, but could not check the others for changes: ${errorMessage(e)}`)
+    }
+  }
+
   // First fetch: recover consignment IDs of parcels booked before DakghorOS from Steadfast's payment history.
   let idNote = ""
   if (firstFetch && added) {
@@ -108,7 +120,10 @@ export async function fetchOrdersAction(): Promise<ActionResult> {
   refresh()
   return {
     ok: true,
-    message: (added ? `Fetched ${added} new order${added === 1 ? "" : "s"}.` : "No new orders.") + idNote,
+    message: (added ? `Fetched ${added} new order${added === 1 ? "" : "s"}.` : "No new orders.") +
+      (changed.length ? ` ${changed.length} changed in Shopify.` : "") +
+      idNote,
+    details: changed,
   }
 }
 
@@ -123,6 +138,16 @@ export async function sendToSteadfastAction(orderIds: string[]): Promise<ActionR
   const ctx = await requireBusiness()
   const creds = await getSteadfastCredentials(ctx)
   if (!creds) return fail("Connect Steadfast in Settings first.")
+
+  // The rider must not collect money that was already paid, so look at Shopify one last time.
+  const shopCreds = await getShopifyCredentials(ctx)
+  if (!shopCreds) return fail("Connect Shopify in Settings first.")
+  let changed: string[]
+  try {
+    changed = await refreshOrders(ctx, shopCreds, { ids: parsed.data })
+  } catch (e) {
+    return fail(`Nothing was sent, because Shopify could not be checked for changes: ${errorMessage(e)}`)
+  }
 
   const { data: orders, error } = await ctx.supabase.from("orders").select("*").in("id", parsed.data).in("source", LIVE_SOURCES)
   if (error) return fail(errorMessage(error))
@@ -212,8 +237,7 @@ export async function sendToSteadfastAction(orderIds: string[]): Promise<ActionR
   }
 
   // Mirror "Processing" in Shopify as "In progress". The parcel is booked either way, so this never undoes a send.
-  const shopCreds = booked.length ? await getShopifyCredentials(ctx) : null
-  if (shopCreds) {
+  if (booked.length) {
     const token = shopifySession(shopCreds)
     await eachLimit(booked, 4, async (o) => {
       try {
@@ -225,7 +249,8 @@ export async function sendToSteadfastAction(orderIds: string[]): Promise<ActionR
   }
 
   refresh()
-  const message = `Sent ${sent} of ${orders.length} selected order${orders.length === 1 ? "" : "s"} to Steadfast.`
+  const message = `Sent ${sent} of ${orders.length} selected order${orders.length === 1 ? "" : "s"} to Steadfast.` +
+    (changed.length ? ` Updated from Shopify first: ${changed.join("; ")}.` : "")
   return { ok: sent > 0 && problems.length === 0, message: sent ? message : "Nothing was sent.", details: problems }
 }
 
@@ -508,7 +533,7 @@ export async function updateStatusesAction(input: {
   // Every change Shopify can show is made there first; an order Shopify refuses is left unchanged here.
   // Shopify can't take a paid order back to unpaid, so that change stays in DakghorOS only.
   const problems: string[] = []
-  type Change = Partial<Pick<OrderRow, "payment_status" | "order_status" | "return_state" | "bkash_paid" | "bkash_kept" | "booked">>
+  type Change = Partial<Pick<OrderRow, "payment_status" | "order_status" | "return_state" | "bkash_paid" | "bkash_kept" | "booked" | "shopify_paid_seen">>
   const updates: { id: string; change: Change }[] = []
   let creds: ShopifyCredentials | null | undefined
   let token: (() => Promise<string>) | null = null
@@ -566,6 +591,7 @@ export async function updateStatusesAction(input: {
             usedShopify = true
             if (o.shopify_order_id !== null) await markAsPaid(creds, await token(), o.shopify_order_id)
           } else if (newPayment === "unpaid" && isPaid(o.payment_status)) {
+            change.shopify_paid_seen = true
             problems.push(`${o.order_number}: Shopify can't mark a paid order unpaid, so that change is in DakghorOS only.`)
           }
           change.payment_status = newPayment

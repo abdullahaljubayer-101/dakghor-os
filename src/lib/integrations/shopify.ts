@@ -150,6 +150,13 @@ const ORDER_QUERY = /* GraphQL */ `
   ${ORDER_FIELDS}
 `
 
+const ORDERS_BY_ID_QUERY = /* GraphQL */ `
+  query OrdersById($ids: [ID!]!) {
+    nodes(ids: $ids) { ...OrderFields }
+  }
+  ${ORDER_FIELDS}
+`
+
 interface ShopifyOrderNode {
   legacyResourceId: string
   name: string
@@ -316,12 +323,30 @@ export async function fetchOrder(creds: ShopifyCredentials, shopifyOrderId: numb
   return data.order ? toFetchedOrder(data.order) : null
 }
 
+/** Several orders as they are in Shopify right now, by Shopify order ID. */
+export async function fetchOrders(creds: ShopifyCredentials, shopifyOrderIds: number[]): Promise<Map<number, FetchedOrder>> {
+  const token = await getAccessToken(creds)
+  const found = new Map<number, FetchedOrder>()
+  for (let i = 0; i < shopifyOrderIds.length; i += 50) {
+    const data = await graphql<{ nodes: (ShopifyOrderNode | null)[] }>(creds, token, ORDERS_BY_ID_QUERY, {
+      ids: shopifyOrderIds.slice(i, i + 50).map(orderGid),
+    })
+    for (const node of data.nodes) {
+      if (!node) continue
+      const order = toFetchedOrder(node)
+      found.set(order.shopifyOrderId, order)
+    }
+  }
+  return found
+}
+
 // ---------- Webhooks ----------
 
 /** Shopify calls DakghorOS on these, sending only the ID; the rest is read from Shopify. */
 const WEBHOOK_TOPICS = [
   { topic: "ORDERS_CREATE", field: "id" },
   { topic: "ORDERS_CANCELLED", field: "id" },
+  { topic: "ORDERS_PAID", field: "id" },
   { topic: "PRODUCTS_CREATE", field: "id" },
   { topic: "PRODUCTS_UPDATE", field: "id" },
   { topic: "PRODUCTS_DELETE", field: "id" },
