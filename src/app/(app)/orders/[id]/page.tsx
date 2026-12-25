@@ -1,4 +1,4 @@
-import { ArrowLeftIcon } from "lucide-react"
+import { ArrowLeftIcon, PencilIcon } from "lucide-react"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
@@ -6,15 +6,18 @@ import { Suspense } from "react"
 import { z } from "zod"
 
 import { OrderStatusBadge, PaymentStatusBadge } from "@/components/status-badges"
+import { buttonVariants } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { requireBusiness } from "@/lib/dal"
-import { formatTaka, orderItems, steadfastConsignmentUrl } from "@/lib/orders"
+import { formatTaka, orderEditable, orderItems, steadfastChanges, steadfastConsignmentUrl } from "@/lib/orders"
 
 import { ReceiveReturn } from "../../inventory/returns/receive-return"
+import { CustomerDialog } from "./customer-dialog"
 import { OrderAmounts } from "./order-amounts"
 import { OrderControls } from "./order-controls"
 import { OrderMoney } from "./order-money"
+import { SteadfastNotice } from "./steadfast-notice"
 
 export const metadata: Metadata = { title: "Order" }
 
@@ -53,6 +56,7 @@ async function OrderDetail({ params }: { params: PageProps<"/orders/[id]">["para
   if (!order) notFound()
 
   const items = orderItems(order)
+  const changes = steadfastChanges(order)
   const company = { name: business.name, website: business.website ?? "", footer: business.invoice_footer ?? "" }
 
   return (
@@ -63,11 +67,17 @@ async function OrderDetail({ params }: { params: PageProps<"/orders/[id]">["para
           <PaymentStatusBadge status={order.payment_status} />
           <OrderStatusBadge status={order.order_status} />
         </div>
-        <p className="-mt-2 text-sm text-muted-foreground">{dateFmt.format(new Date(order.shopify_created_at))}</p>
+        <p className="-mt-2 text-sm text-muted-foreground">{dateFmt.format(new Date(order.shopify_created_at))}
+          {order.source === "chat" && " · Chat order"}
+          {order.source === "phone" && " · Phone order"}
+        </p>
+
+        {changes.length > 0 && <SteadfastNotice orderId={order.id} changes={changes} consignmentId={order.steadfast_consignment_id} />}
 
         <Card>
-          <CardHeader>
+          <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle>Customer</CardTitle>
+            {["pending", "hold", "processing"].includes(order.order_status) && <CustomerDialog key={order.updated_at} order={order} />}
           </CardHeader>
           <CardContent className="grid gap-3 text-sm sm:grid-cols-2">
             <Info label="Full name" value={order.customer_name} />
@@ -98,8 +108,14 @@ async function OrderDetail({ params }: { params: PageProps<"/orders/[id]">["para
         </Card>
 
         <Card>
-          <CardHeader>
+          <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle>Items</CardTitle>
+            {orderEditable(order) && order.shopify_order_id !== null && (
+              <Link href={`/orders/${order.id}/edit`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+                <PencilIcon />
+                Edit
+              </Link>
+            )}
           </CardHeader>
           <CardContent className="grid gap-3 text-sm">
             {items.length === 0 && <p className="text-muted-foreground">No items.</p>}
@@ -114,7 +130,7 @@ async function OrderDetail({ params }: { params: PageProps<"/orders/[id]">["para
                 <p className="shrink-0 font-medium">{formatTaka(item.total)}</p>
               </div>
             ))}
-            <OrderAmounts key={order.updated_at} order={order} />
+            <OrderAmounts order={order} />
           </CardContent>
         </Card>
       </div>

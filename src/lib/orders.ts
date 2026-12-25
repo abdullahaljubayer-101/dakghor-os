@@ -86,9 +86,38 @@ export function itemsSubtotal(order: Pick<OrderRow, "total_amount" | "delivery_c
   return Number(order.total_amount) - Number(order.delivery_charge) + Number(order.discount)
 }
 
-/** Delivery and discount can only change before the parcel is booked: Steadfast can't change COD afterwards. */
-export function pricingEditable(order: Pick<OrderRow, "order_status" | "sent_to_steadfast_at">): boolean {
-  return !order.sent_to_steadfast_at && (order.order_status === "pending" || order.order_status === "hold")
+/** Products, price and customer details can change until the parcel is delivered or cancelled. */
+export function orderEditable(order: Pick<OrderRow, "order_status" | "payment_status" | "total_amount">): boolean {
+  if (!["pending", "hold", "processing"].includes(order.order_status)) return false
+  // Shopify calls a Tk 0 (PR) order paid, but nobody paid anything for it.
+  return ["unpaid", "paid_bkash"].includes(order.payment_status) || Number(order.total_amount) === 0
+}
+
+/** What Steadfast needs to know about a parcel. Saved when it's booked, because Steadfast can't be updated from here. */
+export interface Booked {
+  name: string
+  phone: string
+  address: string
+  cod: number
+}
+
+export const fullAddress = (o: Pick<OrderRow, "address" | "city">) => [o.address, o.city].filter((s) => s.trim()).join(", ")
+
+export function bookingDetails(order: CourierCodFields & Pick<OrderRow, "customer_name" | "phone" | "address" | "city">): Booked {
+  return { name: order.customer_name, phone: order.phone, address: fullAddress(order), cod: courierCodAmount(order) }
+}
+
+/** What changed since the parcel was booked, so it has to be changed in Steadfast by hand too. */
+export function steadfastChanges(order: OrderRow): { label: string; from: string; to: string }[] {
+  if (order.order_status !== "processing" || !order.booked) return []
+  const was = order.booked as unknown as Booked
+  const now = bookingDetails(order)
+  return [
+    { label: "COD", from: formatTaka(was.cod), to: formatTaka(now.cod) },
+    { label: "Name", from: was.name, to: now.name },
+    { label: "Phone", from: was.phone, to: now.phone },
+    { label: "Address", from: was.address, to: now.address },
+  ].filter((c) => c.from !== c.to)
 }
 
 /** The parcel has left (or was booked to), so its products aren't on the shelf any more. */
@@ -99,9 +128,9 @@ export const wasSent = (
   order.order_status === "processing" ||
   order.order_status === "complete"
 
-/** What the rider collects: the order total while it's Unpaid, 0 once it's paid (bKash or COD). */
-export function codAmount(order: Pick<OrderRow, "payment_status" | "total_amount">): number {
-  return order.payment_status === "unpaid" ? Number(order.total_amount) : 0
+/** What the rider collects: the total less what already came in by bKash, and 0 once it's paid. */
+export function codAmount(order: Pick<OrderRow, "payment_status" | "total_amount" | "bkash_paid">): number {
+  return order.payment_status === "unpaid" ? Math.max(0, Number(order.total_amount) - Number(order.bkash_paid)) : 0
 }
 
 /** True when the order got any discount: from Shopify (codes, automatic, free delivery) or given in DakghorOS. */
@@ -122,12 +151,15 @@ export function roundUpTo5(amount: number): number {
  * What the courier collects (Steadfast COD, and the printed sticker): the COD, rounded up to a multiple of 5
  * when the order had a discount. DakghorOS and Shopify keep the exact total.
  */
-export function courierCodAmount(
-  order: Pick<OrderRow, "payment_status" | "total_amount" | "discount" | "shopify_discount" | "shipping_title">,
-): number {
+export function courierCodAmount(order: CourierCodFields): number {
   const cod = codAmount(order)
   return cod > 0 && hasDiscount(order) ? roundUpTo5(cod) : cod
 }
+
+type CourierCodFields = Pick<
+  OrderRow,
+  "payment_status" | "total_amount" | "bkash_paid" | "discount" | "shopify_discount" | "shipping_title"
+>
 
 /** The parcel's page in the Steadfast merchant panel. */
 export const steadfastConsignmentUrl = (id: number) => `https://steadfast.com.bd/user/consignment/${id}`

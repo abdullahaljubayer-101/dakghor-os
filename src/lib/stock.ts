@@ -108,6 +108,55 @@ export async function recordOrderStock(
   }
 }
 
+/**
+ * An order's products changed, and Shopify already moved the stock. `changes` says how many more (or fewer) of each
+ * Shopify variant the order has. Returns by how much its product cost changes, or null if a cost isn't known.
+ */
+export async function recordOrderEdit(
+  ctx: BusinessContext,
+  creds: ShopifyCredentials,
+  orderId: string,
+  changes: Map<number, number>,
+): Promise<number | null> {
+  const wanted = [...changes].filter(([, n]) => n !== 0)
+  if (!wanted.length) return 0
+  const [{ data: products, error }, { data: earlier, error: movesError }] = await Promise.all([
+    ctx.supabase
+      .from("products")
+      .select("id, shopify_variant_id, inventory_item_id, cost")
+      .eq("business_id", ctx.business.id)
+      .in("shopify_variant_id", wanted.map(([variant]) => variant)),
+    ctx.supabase
+      .from("stock_moves")
+      .select("product_id, unit_cost")
+      .eq("order_id", orderId)
+      .in("kind", ["sale", "edit"])
+      .order("created_at", { ascending: false }),
+  ])
+  if (error) throw error
+  if (movesError) throw movesError
+  let cost: number | null = 0
+  const moves = []
+  for (const [variant, more] of wanted) {
+    const product = products.find((p) => p.shopify_variant_id === variant)
+    if (product) moves.push({ product_id: product.id, change: -more, kind: "edit", order_id: orderId })
+    // A product that comes out takes the cost it went in with.
+    const each: number | null | undefined =
+      (more < 0 ? earlier.find((m) => m.product_id === product?.id)?.unit_cost : null) ?? product?.cost
+    cost = cost === null || each == null ? null : cost + more * Number(each)
+  }
+  if (moves.length) {
+    const { error: saveError } = await ctx.supabase.rpc("record_stock", {
+      business: ctx.business.id,
+      batch_id: randomUUID(),
+      moves,
+    })
+    if (saveError) throw saveError
+    await settleLevels(ctx, creds, products.map((p) => p.inventory_item_id))
+  }
+  return cost
+}
+
 export interface StockMove {
   product_id: string
   change: number

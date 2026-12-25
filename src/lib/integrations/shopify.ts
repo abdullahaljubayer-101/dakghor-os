@@ -98,6 +98,9 @@ export async function getShopName(creds: ShopifyCredentials): Promise<string> {
   return data.shop.name
 }
 
+/** Tags on orders made in DakghorOS. */
+export const SOURCE_TAGS = { chat: "Chat order", phone: "Phone order" } as const
+
 const ORDER_FIELDS = /* GraphQL */ `
   fragment OrderFields on Order {
     legacyResourceId
@@ -110,6 +113,8 @@ const ORDER_FIELDS = /* GraphQL */ `
     note
     email
     phone
+    tags
+    totalReceivedSet { shopMoney { amount } }
     currentTotalPriceSet { shopMoney { amount } }
     totalPriceSet { shopMoney { amount } }
     totalDiscountsSet { shopMoney { amount } }
@@ -123,7 +128,6 @@ const ORDER_FIELDS = /* GraphQL */ `
         currentQuantity
         variant { legacyResourceId }
         originalUnitPriceSet { shopMoney { amount } }
-        discountedTotalSet { shopMoney { amount } }
       }
     }
   }
@@ -157,6 +161,8 @@ interface ShopifyOrderNode {
   note: string | null
   email: string | null
   phone: string | null
+  tags: string[]
+  totalReceivedSet: { shopMoney: { amount: string } }
   currentTotalPriceSet: { shopMoney: { amount: string } }
   totalPriceSet: { shopMoney: { amount: string } }
   totalDiscountsSet: { shopMoney: { amount: string } } | null
@@ -177,7 +183,6 @@ interface ShopifyOrderNode {
       currentQuantity: number
       variant: { legacyResourceId: string } | null
       originalUnitPriceSet: { shopMoney: { amount: string } }
-      discountedTotalSet: { shopMoney: { amount: string } }
     }[]
   }
 }
@@ -190,6 +195,10 @@ export interface FetchedOrder {
   /** Shopify shows the order as Fulfilled. */
   fulfilled: boolean
   paymentStatus: PaymentStatus
+  /** Part of the total that came in by bKash while the rest is still unpaid. */
+  bkashPaid: number
+  /** Orders made in DakghorOS carry a tag that says where they came from. */
+  source: "shopify" | "chat" | "phone"
   customerName: string
   phone: string
   address: string
@@ -238,6 +247,11 @@ function toFetchedOrder(n: ShopifyOrderNode): FetchedOrder {
     cancelled,
     fulfilled: n.displayFulfillmentStatus === "FULFILLED",
     paymentStatus: paymentStatusFromShopify(n),
+    bkashPaid:
+      n.displayFinancialStatus === "PARTIALLY_PAID" && n.paymentGatewayNames.some((g) => /bkash/i.test(g))
+        ? Number(n.totalReceivedSet.shopMoney.amount)
+        : 0,
+    source: n.tags.includes(SOURCE_TAGS.chat) ? "chat" : n.tags.includes(SOURCE_TAGS.phone) ? "phone" : "shopify",
     // Names come from the addresses: reading the customer record would need the extra read_customers scope.
     customerName: (ship?.name || n.billingAddress?.name || "").trim(),
     phone: (ship?.phone || n.billingAddress?.phone || n.phone || "").trim(),
@@ -257,9 +271,8 @@ function toFetchedOrder(n: ShopifyOrderNode): FetchedOrder {
         variantId: i.variant ? Number(i.variant.legacyResourceId) : null,
         quantity: quantity(i),
         unitPrice: Number(i.originalUnitPriceSet.shopMoney.amount),
-        total: cancelled
-          ? Number(i.originalUnitPriceSet.shopMoney.amount) * i.quantity
-          : Number(i.discountedTotalSet.shopMoney.amount),
+        // Before discounts: those are shown for the order as a whole.
+        total: Number(i.originalUnitPriceSet.shopMoney.amount) * quantity(i),
       })),
   }
 }
@@ -385,7 +398,7 @@ export async function ensureWebhooks(creds: ShopifyCredentials, uri: string): Pr
 
 // ---------- Writing statuses back to Shopify ----------
 
-const orderGid = (shopifyOrderId: number) => `gid://shopify/Order/${shopifyOrderId}`
+export const orderGid = (shopifyOrderId: number) => `gid://shopify/Order/${shopifyOrderId}`
 
 const ORDER_STATE_QUERY = /* GraphQL */ `
   query OrderState($id: ID!) {
@@ -695,143 +708,4 @@ export async function markAsPaid(creds: ShopifyCredentials, token: string, shopi
     { input: { id: orderGid(shopifyOrderId) } },
   )
   userErrors(data.orderMarkAsPaid.userErrors)
-}
-
-// ---------- Order edit: delivery and discount ----------
-
-export const DAKGHOR_DISCOUNT = "DakghorOS discount"
-
-interface CalculatedOrder {
-  id: string
-  totalPriceSet: { shopMoney: { amount: string } }
-  shippingLines: { id: string | null; title: string; stagedStatus: string; price: { shopMoney: { amount: string } } }[]
-  lineItems: {
-    nodes: {
-      id: string
-      quantity: number
-      originalUnitPriceSet: { shopMoney: { amount: string } }
-      calculatedDiscountAllocations: { discountApplication: { id: string; description: string | null } }[]
-    }[]
-  }
-}
-
-const CALCULATED_ORDER = /* GraphQL */ `
-  id
-  totalPriceSet { shopMoney { amount } }
-  shippingLines { id title stagedStatus price { shopMoney { amount } } }
-  lineItems(first: 100) {
-    nodes {
-      id
-      quantity
-      originalUnitPriceSet { shopMoney { amount } }
-      calculatedDiscountAllocations { discountApplication { id description } }
-    }
-  }
-`
-
-/**
- * Changes the order's delivery line and DakghorOS discount in Shopify with an order edit, then checks Shopify's new
- * total matches `expectedTotal` before saving. Nothing is saved in Shopify if anything fails or the total is off.
- * The discount goes on the most expensive item (Shopify only allows item discounts after checkout).
- */
-export async function editDeliveryAndDiscount(
-  creds: ShopifyCredentials,
-  token: string,
-  shopifyOrderId: number,
-  change: { deliveryTitle: string; deliveryCharge: number; discount: number; expectedTotal: number },
-): Promise<void> {
-  const begin = await graphql<{
-    orderEditBegin: { calculatedOrder: CalculatedOrder | null; userErrors: { message: string }[] }
-  }>(
-    creds,
-    token,
-    `mutation Begin($id: ID!) { orderEditBegin(id: $id) { calculatedOrder { ${CALCULATED_ORDER} } userErrors { message } } }`,
-    { id: orderGid(shopifyOrderId) },
-  )
-  userErrors(begin.orderEditBegin.userErrors)
-  let calc = begin.orderEditBegin.calculatedOrder
-  if (!calc) throw new ShopifyError("Shopify did not start the order edit.")
-  const editId = calc.id
-  const money = (amount: number) => ({ amount: amount.toFixed(2), currencyCode: "BDT" })
-
-  // Delivery: replace the shipping line when the option or price differs.
-  const lines = calc.shippingLines.filter((l) => l.stagedStatus !== "REMOVED")
-  const sameDelivery =
-    lines.length === 1 &&
-    lines[0].title === change.deliveryTitle &&
-    Number(lines[0].price.shopMoney.amount) === change.deliveryCharge
-  if (!sameDelivery) {
-    for (const line of lines) {
-      if (!line.id) continue
-      const data = await graphql<{ orderEditRemoveShippingLine: { userErrors: { message: string }[] } }>(
-        creds,
-        token,
-        `mutation RemoveShip($id: ID!, $lineId: ID!) { orderEditRemoveShippingLine(id: $id, shippingLineId: $lineId) { userErrors { message } } }`,
-        { id: editId, lineId: line.id },
-      )
-      userErrors(data.orderEditRemoveShippingLine.userErrors)
-    }
-    const data = await graphql<{ orderEditAddShippingLine: { userErrors: { message: string }[] } }>(
-      creds,
-      token,
-      `mutation AddShip($id: ID!, $line: OrderEditAddShippingLineInput!) { orderEditAddShippingLine(id: $id, shippingLine: $line) { userErrors { message } } }`,
-      { id: editId, line: { title: change.deliveryTitle, price: money(change.deliveryCharge) } },
-    )
-    userErrors(data.orderEditAddShippingLine.userErrors)
-  }
-
-  // Discount: drop the previous DakghorOS discount, then add the new one on the priciest item.
-  const previous = new Set(
-    calc.lineItems.nodes.flatMap((li) =>
-      li.calculatedDiscountAllocations
-        .filter((a) => a.discountApplication.description === DAKGHOR_DISCOUNT)
-        .map((a) => a.discountApplication.id),
-    ),
-  )
-  for (const discountId of previous) {
-    const data = await graphql<{ orderEditRemoveDiscount: { userErrors: { message: string }[] } }>(
-      creds,
-      token,
-      `mutation RemoveDiscount($id: ID!, $discountId: ID!) { orderEditRemoveDiscount(id: $id, discountApplicationId: $discountId) { userErrors { message } } }`,
-      { id: editId, discountId },
-    )
-    userErrors(data.orderEditRemoveDiscount.userErrors)
-  }
-  if (change.discount > 0) {
-    const items = calc.lineItems.nodes.filter((li) => li.quantity > 0)
-    if (!items.length) throw new ShopifyError("the order has no items left to discount.")
-    const priciest = items.reduce((a, b) =>
-      Number(b.originalUnitPriceSet.shopMoney.amount) > Number(a.originalUnitPriceSet.shopMoney.amount) ? b : a,
-    )
-    const data = await graphql<{ orderEditAddLineItemDiscount: { userErrors: { message: string }[] } }>(
-      creds,
-      token,
-      `mutation AddDiscount($id: ID!, $lineItemId: ID!, $discount: OrderEditAppliedDiscountInput!) { orderEditAddLineItemDiscount(id: $id, lineItemId: $lineItemId, discount: $discount) { userErrors { message } } }`,
-      { id: editId, lineItemId: priciest.id, discount: { description: DAKGHOR_DISCOUNT, fixedValue: money(change.discount) } },
-    )
-    userErrors(data.orderEditAddLineItemDiscount.userErrors)
-  }
-
-  // Check the result before saving anything.
-  const check = await graphql<{ node: CalculatedOrder | null }>(
-    creds,
-    token,
-    `query Calc($id: ID!) { node(id: $id) { ... on CalculatedOrder { ${CALCULATED_ORDER} } } }`,
-    { id: editId },
-  )
-  calc = check.node
-  const shopifyTotal = Number(calc?.totalPriceSet.shopMoney.amount)
-  if (!calc || Math.abs(shopifyTotal - change.expectedTotal) > 0.009) {
-    throw new ShopifyError(
-      `Shopify would make the total Tk ${shopifyTotal}, not Tk ${change.expectedTotal}, so nothing was changed there.`,
-    )
-  }
-
-  const commit = await graphql<{ orderEditCommit: { userErrors: { message: string }[] } }>(
-    creds,
-    token,
-    `mutation Commit($id: ID!) { orderEditCommit(id: $id, notifyCustomer: true, staffNote: "Delivery or discount changed in DakghorOS") { userErrors { message } } }`,
-    { id: editId },
-  )
-  userErrors(commit.orderEditCommit.userErrors)
 }

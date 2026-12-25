@@ -148,6 +148,8 @@ export type Database = {
           return_state: string | null
           returned_at: string | null
           kept_cost: number
+          bkash_paid: number
+          booked: Json | null
           address: string
           business_id: string
           city: string
@@ -184,6 +186,8 @@ export type Database = {
           return_state?: string | null
           returned_at?: string | null
           kept_cost?: number
+          bkash_paid?: number
+          booked?: Json | null
           address?: string
           business_id: string
           city?: string
@@ -220,6 +224,8 @@ export type Database = {
           return_state?: string | null
           returned_at?: string | null
           kept_cost?: number
+          bkash_paid?: number
+          booked?: Json | null
           address?: string
           business_id?: string
           city?: string

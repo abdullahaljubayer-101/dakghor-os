@@ -17,7 +17,7 @@ import { PageHeader, StatCard } from "@/components/stat-card"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { requireBusiness } from "@/lib/dal"
-import { formatTaka, ORDER_STATUSES } from "@/lib/orders"
+import { codAmount, formatTaka, ORDER_STATUSES } from "@/lib/orders"
 import { dateFmt, loadOrderFacts, loadPayouts, monthStartDhaka, sum } from "@/lib/stats"
 import { cn } from "@/lib/utils"
 
@@ -84,7 +84,7 @@ async function DashboardContent() {
         <StatCard
           label="Waiting for payout"
           icon={ClockIcon}
-          value={formatTaka(sum(awaitingPayout, (o) => o.total_amount))}
+          value={formatTaka(sum(awaitingPayout, codAmount))}
           note={`${plural(awaitingPayout.length, "delivered order")} not paid out yet`}
           href="/orders?status=complete&payment=unpaid"
         />

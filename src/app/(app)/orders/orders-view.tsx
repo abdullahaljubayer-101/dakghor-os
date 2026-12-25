@@ -5,6 +5,7 @@ import {
   ChevronRightIcon,
   DownloadIcon,
   Loader2Icon,
+  PlusIcon,
   RefreshCwIcon,
   SearchIcon,
   SendIcon,
@@ -19,7 +20,7 @@ import { showResult } from "@/components/action-result"
 import { ConnectPrinterButton, PrintButton } from "@/components/printer/printer-buttons"
 import { OrderStatusBadge, PaymentStatusBadge } from "@/components/status-badges"
 import { NO_CHANGE, StatusSelect } from "@/components/status-select"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -185,6 +186,10 @@ export function OrdersView({
           </p>
         </div>
         <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
+          <Link href="/orders/new" className={cn(buttonVariants({ variant: "outline" }), "col-span-2 sm:col-span-1")}>
+            <PlusIcon />
+            New order
+          </Link>
           <Button
             onClick={() => run("fetch", fetchOrdersAction)}
             disabled={busy !== null || !shopifyConnected}

@@ -27,6 +27,8 @@ async function addOrders(ctx: BusinessContext, orders: FetchedOrder[]): Promise<
     items: o.items as unknown as OrderRow["items"],
     items_linked: true,
     payment_status: o.paymentStatus,
+    bkash_paid: o.bkashPaid,
+    source: o.source,
     order_status: (o.cancelled ? "cancelled" : o.fulfilled ? "complete" : "pending") as OrderStatus,
   }))
   const { data, error } = await ctx.supabase

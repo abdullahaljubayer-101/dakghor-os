@@ -12,6 +12,7 @@ export const PRODUCT_STATUSES: Record<string, string> = {
 export const MOVE_KINDS: Record<string, string> = {
   purchase: "Purchase arrived",
   sale: "Sold",
+  edit: "Order changed",
   cancel: "Order cancelled",
   return: "Parcel received",
   damaged: "Damaged",

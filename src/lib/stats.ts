@@ -7,6 +7,7 @@ export interface OrderFact {
   order_status: OrderStatus
   payment_status: PaymentStatus
   total_amount: number
+  bkash_paid: number
   shopify_created_at: string
 }
 
@@ -16,12 +17,12 @@ export async function loadOrderFacts(ctx: SessionContext): Promise<OrderFact[]> 
   for (let from = 0; ; from += 1000) {
     const { data, error } = await ctx.supabase
       .from("orders")
-      .select("order_status, payment_status, total_amount, shopify_created_at")
+      .select("order_status, payment_status, total_amount, bkash_paid, shopify_created_at")
       .eq("business_id", ctx.business.id)
       .order("id")
       .range(from, from + 999)
     if (error) throw new Error(error.message)
-    out.push(...data.map((o) => ({ ...o, total_amount: Number(o.total_amount) })))
+    out.push(...data.map((o) => ({ ...o, total_amount: Number(o.total_amount), bkash_paid: Number(o.bkash_paid) })))
     if (data.length < 1000) return out
   }
 }
