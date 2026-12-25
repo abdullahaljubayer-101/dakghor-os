@@ -36,7 +36,7 @@ const HELP: Partial<Record<ManualKind, string>> = {
   expense: "Courier charges are recorded from the payouts, so don't add them here.",
   stock: "Buying products isn't a loss. Their cost counts when each one is sold.",
   dividend: "Shared-out profit. It leaves the fund but isn't an expense.",
-  bonus: "Counted like a dividend, the same as in your sheet.",
+  bonus: "Counted as an expense, like a salary.",
   transfer: "Moves money between two people. The business total stays the same.",
   reserve: "Sets part of the money aside. It stays with whoever holds it.",
   investment: "Money a partner puts into the business.",

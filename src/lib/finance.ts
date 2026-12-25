@@ -141,8 +141,8 @@ export function buildReports(orderMonths: OrderMonthRow[], entryMonths: EntryMon
 
     const byName = new Map<string, number>()
     for (const e of entries) {
-      if (e.kind !== "expense" && e.kind !== "salary") continue
-      const name = e.kind === "salary" ? "Salary" : e.category!
+      const name = e.kind === "expense" ? e.category! : e.kind === "salary" || e.kind === "bonus" ? ENTRY_KINDS[e.kind].label : null
+      if (!name) continue
       byName.set(name, paisa((byName.get(name) ?? 0) + Number(e.amount)))
     }
     const expenses = [...byName].map(([name, amount]) => ({ name, amount })).sort((a, b) => b.amount - a.amount)
@@ -170,7 +170,7 @@ export function buildReports(orderMonths: OrderMonthRow[], entryMonths: EntryMon
       netProfit,
       incomplete,
       stock: total("stock"),
-      dividends: total("dividend", "bonus"),
+      dividends: total("dividend"),
       investments: total("investment"),
       averageOrder: ratio(sales.online, delivered),
       returnRate: ratio(returned, delivered + returned),

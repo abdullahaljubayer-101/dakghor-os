@@ -33,7 +33,7 @@ export function ReportNotes({ report, startsOn }: { report: MonthReport; startsO
 export function Statement({ report: r }: { report: MonthReport }) {
   const extras = [
     { label: "Product purchases", amount: -r.stock },
-    { label: "Dividends and bonuses", amount: -r.dividends },
+    { label: "Dividends", amount: -r.dividends },
     { label: "Investments", amount: r.investments },
   ].filter((e) => e.amount !== 0)
   return (
