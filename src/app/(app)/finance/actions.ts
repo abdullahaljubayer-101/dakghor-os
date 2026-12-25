@@ -79,6 +79,7 @@ export async function saveEntryAction(input: EntryInput): Promise<ActionResult> 
       .eq("business_id", ctx.business.id)
       .eq("id", e.id)
       .eq("auto", false)
+      .eq("source", "book")
       .select("id")
     if (error) return fail(error.message)
     if (!data.length) return fail("This entry no longer exists.")
@@ -131,6 +132,7 @@ export async function deleteEntryAction(id: string): Promise<ActionResult> {
     .eq("business_id", ctx.business.id)
     .eq("id", id)
     .neq("kind", "payout")
+    .eq("source", "book") // The old sheets are a fixed record.
     .select("id")
   if (error) return fail(error.message)
   if (!data.length) return fail("This entry can't be deleted.")

@@ -10,14 +10,12 @@ import { cn } from "@/lib/utils"
 
 export function CashBookFilters({
   accounts,
-  startsOn,
   ...filters
 }: {
   month: string
   fund: string
   kind: string
   accounts: Account[]
-  startsOn: string
 }) {
   const router = useRouter()
   const [pending, start] = useTransition()
@@ -38,7 +36,7 @@ export function CashBookFilters({
         aria-label="Month"
         className="w-full bg-background sm:w-44"
         value={filters.month}
-        min={startsOn.slice(0, 7)}
+        min={"2024-10"}
         max={todayDhaka().slice(0, 7)}
         onChange={(e) => apply({ month: e.target.value })}
       />

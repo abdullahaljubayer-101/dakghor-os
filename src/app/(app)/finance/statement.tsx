@@ -1,6 +1,6 @@
 import { AlertTriangleIcon } from "lucide-react"
 
-import { formatDay, type MonthReport } from "@/lib/finance"
+import type { MonthReport } from "@/lib/finance"
 import { formatTaka } from "@/lib/orders"
 import { cn } from "@/lib/utils"
 
@@ -9,10 +9,8 @@ export const signed = (amount: number) => (amount < 0 ? `−${formatTaka(-amount
 export const percent = (ratio: number | null) => (ratio === null ? "-" : `${(ratio * 100).toFixed(1).replace("-", "−")}%`)
 
 /** What to know before trusting the month's profit. */
-export function ReportNotes({ report, startsOn }: { report: MonthReport; startsOn: string }) {
+export function ReportNotes({ report }: { report: MonthReport }) {
   const notes = [
-    report.incomplete &&
-      `The cash book starts on ${formatDay(startsOn)}. Earlier expenses aren't in DakghorOS yet, so this month's net profit is too high.`,
     report.missingCost > 0 &&
       `${report.missingCost} order${report.missingCost === 1 ? " has" : "s have"} no product cost, so the profit is too high. A product in them was deleted from Shopify, or has no "Cost per item" there.`,
   ].filter(Boolean)
@@ -39,13 +37,23 @@ export function Statement({ report: r }: { report: MonthReport }) {
   return (
     <div className="grid gap-4 p-4 text-sm">
       <dl className="grid gap-1.5">
-        <Line label={`Online sales (${r.delivered} delivered)`} amount={r.sales.online} />
+        {(r.delivered > 0 || !r.old.orders) && <Line label={`Online sales (${r.delivered} delivered)`} amount={r.sales.online} />}
+        {r.old.orders > 0 && (
+          <Line
+            label={`${r.delivered > 0 ? "Old website orders" : "Online sales"} (${r.old.orders}), after courier charges`}
+            amount={r.old.amount}
+          />
+        )}
         {r.sales.offline !== 0 && <Line label="Offline sales" amount={r.sales.offline} />}
         {r.sales.event !== 0 && <Line label="Event sales" amount={r.sales.event} />}
-        <Line label="Delivery charges" amount={-r.courier.delivery} muted />
-        <Line label="COD charges" amount={-r.courier.cod} muted />
+        {r.courier.total !== 0 && (
+          <>
+            <Line label="Delivery charges" amount={-r.courier.delivery} muted />
+            <Line label="COD charges" amount={-r.courier.cod} muted />
+          </>
+        )}
         <Line label="Net sales" amount={r.netSales} total />
-        <Line label="Product cost" amount={-r.productCost} muted />
+        <Line label={r.costWhenBought ? "Products bought this month" : "Product cost"} amount={-r.productCost} muted />
         <Line label="Gross profit" amount={r.grossProfit} note={percent(r.grossMargin)} total />
         {r.expenses.map((e) => (
           <Line key={e.name} label={e.name} amount={-e.amount} muted />

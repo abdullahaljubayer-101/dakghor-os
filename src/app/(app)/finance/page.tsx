@@ -47,6 +47,7 @@ async function FinanceContent() {
       .from("finance_entries")
       .select("*")
       .eq("business_id", business.id)
+      .eq("source", "book")
       .order("entry_date", { ascending: false })
       .order("created_at", { ascending: false })
       .limit(8),
@@ -105,7 +106,7 @@ async function FinanceContent() {
           </div>
           {report ? (
             <>
-              <ReportNotes report={report} startsOn={settings.starts_on} />
+              <ReportNotes report={report} />
               <Statement report={report} />
             </>
           ) : (

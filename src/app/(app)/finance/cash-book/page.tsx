@@ -47,11 +47,7 @@ async function CashBookContent({ searchParams }: { searchParams: PageProps<"/fin
   const page = Math.max(1, Math.floor(Number(params.page)) || 1)
 
   let query = supabase.from("finance_entries").select("*", { count: "exact" }).eq("business_id", business.id)
-  if (month) {
-    const [y, m] = month.split("-").map(Number)
-    const next = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`
-    query = query.gte("entry_date", `${month}-01`).lt("entry_date", next)
-  }
+  if (month) query = query.eq("month", `${month}-01`)
   if (fund) query = query.or(`account_id.eq.${fund},to_account_id.eq.${fund}`)
   if (kind) query = query.eq("kind", kind)
   const { data: entries, count, error } = await query
@@ -73,7 +69,7 @@ async function CashBookContent({ searchParams }: { searchParams: PageProps<"/fin
   return (
     <>
       <PageHeader title="Cash book" description="Every taka in and out." actions={<AddEntryButton {...options} />} />
-      <CashBookFilters month={month} fund={fund} kind={kind} accounts={accounts} startsOn={settings.starts_on} />
+      <CashBookFilters month={month} fund={fund} kind={kind} accounts={accounts} />
       <section className="overflow-hidden rounded-xl border bg-background">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b px-4 py-3 text-sm">
           <h2 className="text-base font-semibold">

@@ -1,4 +1,4 @@
-import type { EntryMonthRow, FinanceEntryRow, OrderMonthRow } from "@/lib/database.types"
+import type { EntryMonthRow, FinanceEntryRow, OldMonthRow, OrderMonthRow } from "@/lib/database.types"
 
 /** What an entry in the cash book can be. `flow` is what it does to the money you hold. */
 export const ENTRY_KINDS = {
@@ -93,18 +93,20 @@ export interface MonthReport {
   returned: number
   /** What customers paid: online orders, offline and event sales. */
   sales: { online: number; offline: number; event: number; total: number }
+  /** Online orders from the finance sheets. Their amount is what the courier paid out, so charges are already off. */
+  old: { orders: number; amount: number }
   courier: { delivery: number; cod: number; total: number }
   /** Sales after courier charges: what the finance sheets call sales. */
   netSales: number
   productCost: number
+  /** Product cost is what was bought this month (as in the sheets), not what was sold. */
+  costWhenBought: boolean
   missingCost: number
   grossProfit: number
   expenses: { name: string; amount: number }[]
   totalExpenses: number
   otherIncome: number
   netProfit: number
-  /** The cash book starts during or after this month, so its expenses (and net profit) aren't complete. */
-  incomplete: boolean
   /** Not profit or loss: product purchases become a cost when the product is sold, dividends share out profit. */
   stock: number
   dividends: number
@@ -123,8 +125,13 @@ const paisa = (n: number) => Math.round(n * 100) / 100
  * Profit and loss per month, newest first. An order counts in the month it was delivered, together with its
  * courier charges and the cost of its products.
  */
-export function buildReports(orderMonths: OrderMonthRow[], entryMonths: EntryMonthRow[], startsOn: string | null): MonthReport[] {
-  const months = [...new Set([...orderMonths, ...entryMonths].map((r) => r.month))].sort().reverse()
+export function buildReports(
+  orderMonths: OrderMonthRow[],
+  entryMonths: EntryMonthRow[],
+  oldMonths: OldMonthRow[],
+  costWhenSoldFrom: string,
+): MonthReport[] {
+  const months = [...new Set([...orderMonths, ...entryMonths, ...oldMonths].map((r) => r.month))].sort().reverse()
   return months.map((month) => {
     const o = orderMonths.find((r) => r.month === month)
     const entries = entryMonths.filter((r) => r.month === month)
@@ -135,8 +142,13 @@ export function buildReports(orderMonths: OrderMonthRow[], entryMonths: EntryMon
     sales.total = paisa(sales.online + sales.offline + sales.event)
     const courier = { delivery: Number(o?.delivery_fee ?? 0), cod: Number(o?.cod_fee ?? 0), total: 0 }
     courier.total = paisa(courier.delivery + courier.cod)
-    const netSales = paisa(sales.total - courier.total)
-    const productCost = paisa(Number(o?.cost ?? 0) + entries.reduce((t, e) => t + Number(e.product_cost), 0))
+    const oldRow = oldMonths.find((r) => r.month === month)
+    const old = { orders: Number(oldRow?.orders ?? 0), amount: Number(oldRow?.amount ?? 0) }
+    const netSales = paisa(sales.total - courier.total + old.amount)
+    const costWhenBought = month < costWhenSoldFrom
+    const productCost = costWhenBought
+      ? total("stock")
+      : paisa(Number(o?.cost ?? 0) + entries.reduce((t, e) => t + Number(e.product_cost), 0))
     const grossProfit = paisa(netSales - productCost)
 
     const byName = new Map<string, number>()
@@ -152,32 +164,32 @@ export function buildReports(orderMonths: OrderMonthRow[], entryMonths: EntryMon
     const delivered = Number(o?.delivered ?? 0)
     const returned = Number(o?.returned ?? 0)
     const missingCost = Number(o?.missing_cost ?? 0)
-    const incomplete = !startsOn || month < startsOn
 
     return {
       month,
       delivered,
       returned,
       sales,
+      old,
       courier,
       netSales,
       productCost,
+      costWhenBought,
       missingCost,
       grossProfit,
       expenses,
       totalExpenses,
       otherIncome,
       netProfit,
-      incomplete,
-      stock: total("stock"),
+      stock: costWhenBought ? 0 : total("stock"),
       dividends: total("dividend"),
       investments: total("investment"),
-      averageOrder: ratio(sales.online, delivered),
+      averageOrder: delivered ? ratio(sales.online, delivered) : ratio(old.amount, old.orders),
       returnRate: ratio(returned, delivered + returned),
       roas: ratio(netSales, byName.get("Boosting") ?? 0),
       // A margin without all the costs would only mislead.
       grossMargin: missingCost ? null : ratio(grossProfit, netSales),
-      netMargin: missingCost || incomplete ? null : ratio(netProfit, netSales),
+      netMargin: missingCost ? null : ratio(netProfit, netSales),
     }
   })
 }

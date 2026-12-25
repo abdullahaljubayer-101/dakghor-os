@@ -261,6 +261,7 @@ export type Database = {
           partners: string[]
           payout_account_id: string | null
           bkash_account_id: string | null
+          cost_when_sold_from: string
         }
         Insert: {
           business_id: string
@@ -269,6 +270,7 @@ export type Database = {
           partners?: string[]
           payout_account_id?: string | null
           bkash_account_id?: string | null
+          cost_when_sold_from?: string
         }
         Update: Partial<Database["public"]["Tables"]["finance_settings"]["Insert"]>
         Relationships: []
@@ -289,6 +291,9 @@ export type Database = {
           payout_id: string | null
           note: string | null
           auto: boolean
+          source: string
+          counts_in: string | null
+          month: string
           created_at: string
           updated_at: string
         }
@@ -307,8 +312,16 @@ export type Database = {
           payout_id?: string | null
           note?: string | null
           auto?: boolean
+          source?: string
+          counts_in?: string | null
         }
         Update: Partial<Database["public"]["Tables"]["finance_entries"]["Insert"]>
+        Relationships: []
+      }
+      finance_old_sales: {
+        Row: { id: string; business_id: string; month: string; paid_on: string; order_number: string; amount: number }
+        Insert: { id?: string; business_id: string; month: string; paid_on: string; order_number: string; amount: number }
+        Update: Partial<Database["public"]["Tables"]["finance_old_sales"]["Insert"]>
         Relationships: []
       }
       steadfast_payouts: {
@@ -434,6 +447,10 @@ export type Database = {
         }
         Relationships: []
       }
+      finance_old_months: {
+        Row: { business_id: string; month: string; orders: number; amount: number }
+        Relationships: []
+      }
       finance_balances: {
         Row: { id: string; business_id: string; name: string; position: number; balance: number }
         Relationships: []
@@ -464,5 +481,6 @@ export type JobRunRow = Database["public"]["Tables"]["job_runs"]["Row"]
 export type FinanceEntryRow = Database["public"]["Tables"]["finance_entries"]["Row"]
 export type FinanceSettingsRow = Database["public"]["Tables"]["finance_settings"]["Row"]
 export type OrderMonthRow = Database["public"]["Views"]["finance_order_months"]["Row"]
+export type OldMonthRow = Database["public"]["Views"]["finance_old_months"]["Row"]
 export type EntryMonthRow = Database["public"]["Views"]["finance_entry_months"]["Row"]
 export type OrderMoneyRow = Database["public"]["Views"]["order_money"]["Row"]

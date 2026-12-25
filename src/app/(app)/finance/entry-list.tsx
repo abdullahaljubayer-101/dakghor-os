@@ -19,7 +19,7 @@ export function EntryList({
       {entries.map((entry) => {
         const change = entryChange(entry, accountId)
         const moved = !accountId && (entry.kind === "transfer" || entry.kind === "reserve")
-        const where = entry.kind === "transfer" ? `${nameOf(entry.account_id)} to ${nameOf(entry.to_account_id)}` : nameOf(entry.account_id)
+        const where = entry.kind === "transfer" ? `${nameOf(entry.account_id)} to ${nameOf(entry.to_account_id)}` : entry.source === "sheet" ? "Finance sheet" : nameOf(entry.account_id)
         const link = entry.payout_id ? `/finance/payouts/${entry.payout_id}` : entry.order_id ? `/orders/${entry.order_id}` : null
         const title = entryTitle(entry)
         return (
@@ -46,7 +46,7 @@ export function EntryList({
             >
               {moved ? formatTaka(Math.abs(Number(entry.amount))) : `${change < 0 ? "−" : "+"}${formatTaka(Math.abs(change))}`}
             </p>
-            <EditEntryButton key={entry.updated_at} entry={entry} {...options} />
+            {entry.source === "book" && <EditEntryButton key={entry.updated_at} entry={entry} {...options} />}
           </li>
         )
       })}
