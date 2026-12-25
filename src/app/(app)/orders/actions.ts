@@ -549,6 +549,15 @@ export async function updateStatusesAction(input: {
           await pushToShopify(creds, token, o, target, "set by hand in DakghorOS")
           change.order_status = target
         }
+        if (newPayment === "refunded" && o.payment_status === "delivery_paid") {
+          // The delivery charge was kept, and is sent back after all.
+          const { creds, token } = await shopify()
+          usedShopify = true
+          if (o.shopify_order_id !== null) await recordBkashRefund(creds, await token(), o.shopify_order_id, Number(o.bkash_kept))
+          change.payment_status = "refunded"
+          change.bkash_kept = 0
+          bkashNotes += ` ${o.order_number}: Send ${formatTaka(Number(o.bkash_kept))} back by bKash.`
+        }
         if (newPayment && !cancelsByPayment && newPayment !== o.payment_status) {
           if (isPaid(newPayment) && !isPaid(o.payment_status) && o.order_status !== "cancelled") {
             const { creds, token } = await shopify()
