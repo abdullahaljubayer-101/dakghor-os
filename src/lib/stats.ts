@@ -2,6 +2,7 @@ import "server-only"
 
 import type { SessionContext } from "@/lib/dal"
 import type { OrderStatus, PaymentStatus, PayoutRow } from "@/lib/database.types"
+import { LIVE_SOURCES } from "@/lib/orders"
 
 export interface OrderFact {
   order_status: OrderStatus
@@ -11,7 +12,7 @@ export interface OrderFact {
   shopify_created_at: string
 }
 
-/** The few columns the dashboard needs, for every order (1000 rows at a time). */
+/** The few columns the dashboard needs, for every order since Shopify (1000 rows at a time). */
 export async function loadOrderFacts(ctx: SessionContext): Promise<OrderFact[]> {
   const out: OrderFact[] = []
   for (let from = 0; ; from += 1000) {
@@ -19,6 +20,7 @@ export async function loadOrderFacts(ctx: SessionContext): Promise<OrderFact[]> 
       .from("orders")
       .select("order_status, payment_status, total_amount, bkash_paid, shopify_created_at")
       .eq("business_id", ctx.business.id)
+      .in("source", LIVE_SOURCES)
       .order("id")
       .range(from, from + 999)
     if (error) throw new Error(error.message)

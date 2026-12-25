@@ -197,3 +197,21 @@ export function orderStatusFromSteadfast(deliveryStatus: string): OrderStatus {
 
 /** Orders handled in DakghorOS itself. History (the old website and the sheets) is kept apart from these. */
 export const LIVE_SOURCES = ["shopify", "chat", "phone"]
+export const OLD_SOURCES = ["website", "sheet"]
+/** Old orders can only be looked at. */
+export const isOldOrder = (order: Pick<OrderRow, "source">) => OLD_SOURCES.includes(order.source)
+
+/** What the courier and the old website knew about an old order. */
+export interface OrderHistory {
+  courier?: string
+  consignment?: string
+  status?: string
+  collected?: number
+  fee?: number
+  /** The order's number on the old website, when that was a different one. */
+  website?: string
+  /** Parcels booked for this order that were cancelled before the one that was sent. */
+  cancelledParcels?: number
+}
+
+export const orderHistory = (order: Pick<OrderRow, "history">): OrderHistory => (order.history ?? {}) as unknown as OrderHistory

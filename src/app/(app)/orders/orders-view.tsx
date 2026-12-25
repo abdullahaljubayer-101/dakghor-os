@@ -26,11 +26,19 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import type { OrderRow, OrderStatus, PaymentStatus } from "@/lib/database.types"
-import { formatTaka, ORDER_STATUSES, PAYMENT_STATUSES, SETTABLE_PAYMENT_STATUSES, steadfastConsignmentUrl } from "@/lib/orders"
+import { formatTaka, isOldOrder, ORDER_STATUSES, orderHistory, PAYMENT_STATUSES, SETTABLE_PAYMENT_STATUSES, steadfastConsignmentUrl } from "@/lib/orders"
 import type { InvoiceCompany } from "@/lib/printer/render"
 import { cn } from "@/lib/utils"
 
 import { fetchOrdersAction, sendToSteadfastAction, syncOrderStatusAction, updateStatusesAction } from "./actions"
+
+/** Which orders the list shows: those since Shopify, the older ones, or both. */
+export type OrderAge = "new" | "old" | "all"
+const AGES = [
+  { value: "new", label: "New orders" },
+  { value: "old", label: "Old orders" },
+  { value: "all", label: "New and old" },
+]
 
 type Busy = "fetch" | "sync" | "send" | "update" | null
 
@@ -57,6 +65,8 @@ export function OrdersView({
   q,
   status,
   payment: paymentFilter,
+  age,
+  oldMatches,
   company,
   shopifyConnected,
   steadfastConnected,
@@ -71,6 +81,9 @@ export function OrdersView({
   q: string
   status: OrderStatus | null
   payment: PaymentStatus | null
+  age: OrderAge
+  /** Old orders that match the search while the list shows the new ones. */
+  oldMatches: number
   company: InvoiceCompany
   shopifyConnected: boolean
   steadfastConnected: boolean
@@ -89,8 +102,10 @@ export function OrdersView({
 
   // Only keep selections that are still on screen.
   const visibleIds = useMemo(() => new Set(orders.map((o) => o.id)), [orders])
+  // Old orders can only be looked at, so they have no checkbox.
+  const selectable = orders.filter((o) => !isOldOrder(o))
   const selectedIds = [...selected].filter((id) => visibleIds.has(id))
-  const allSelected = orders.length > 0 && selectedIds.length === orders.length
+  const allSelected = selectable.length > 0 && selectedIds.length === selectable.length
 
   function toggle(id: string, on: boolean) {
     setSelected((s) => {
@@ -123,7 +138,7 @@ export function OrdersView({
 
   function navigate(
     target: string,
-    params: { q?: string; status?: string | null; payment?: string | null; page?: number },
+    params: { q?: string; status?: string | null; payment?: string | null; age?: string; page?: number },
   ) {
     const sp = new URLSearchParams()
     const nextQ = params.q ?? q
@@ -132,6 +147,8 @@ export function OrdersView({
     if (nextQ) sp.set("q", nextQ)
     if (nextStatus) sp.set("status", nextStatus)
     if (nextPayment) sp.set("payment", nextPayment)
+    const nextAge = params.age ?? age
+    if (nextAge !== "new") sp.set("age", nextAge)
     if (params.page && params.page > 1) sp.set("page", String(params.page))
     setSelected(new Set())
     setNavTarget(target)
@@ -179,7 +196,7 @@ export function OrdersView({
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Orders</h1>
           <p className="text-sm text-muted-foreground">
-            {total} order{total === 1 ? "" : "s"}
+            {total.toLocaleString("en-US")} {age === "old" ? "old " : ""}order{total === 1 ? "" : "s"}
             {status || paymentFilter || q ? " match" : " in total"}
             <span className="mx-1.5">·</span>
             <span className="font-medium text-foreground tabular-nums">{formatTaka(totalAmount)}</span>
@@ -251,6 +268,14 @@ export function OrdersView({
         </div>
         <div className="grid grid-cols-2 gap-2 sm:flex">
           <FilterSelect
+            label="New or old orders"
+            options={AGES}
+            value={age}
+            loading={loadingNav("age")}
+            onChange={(v) => navigate("age", { age: v ?? "new", page: 1 })}
+            className="col-span-2 sm:w-36"
+          />
+          <FilterSelect
             label="Order status"
             allLabel="All orders"
             options={ORDER_STATUSES}
@@ -268,6 +293,19 @@ export function OrdersView({
           />
         </div>
       </div>
+
+      {oldMatches > 0 && (
+        <p className="text-sm text-muted-foreground">
+          {oldMatches.toLocaleString("en-US")} old order{oldMatches === 1 ? "" : "s"} match{oldMatches === 1 ? "es" : ""} too.{" "}
+          <button
+            type="button"
+            className="font-medium text-foreground underline underline-offset-4"
+            onClick={() => navigate("age", { age: "all", page: 1 })}
+          >
+            Show them
+          </button>
+        </p>
+      )}
 
       {/* Bulk actions */}
       <div
@@ -332,7 +370,8 @@ export function OrdersView({
                   aria-label="Select all orders on this page"
                   checked={allSelected}
                   indeterminate={hasSelection && !allSelected}
-                  onCheckedChange={(on) => setSelected(on ? new Set(orders.map((o) => o.id)) : new Set())}
+                  disabled={selectable.length === 0}
+                  onCheckedChange={(on) => setSelected(on ? new Set(selectable.map((o) => o.id)) : new Set())}
                 />
               </TableHead>
               <TableHead>Order ID</TableHead>
@@ -350,11 +389,13 @@ export function OrdersView({
             {orders.map((order) => (
               <TableRow key={order.id} data-state={selected.has(order.id) ? "selected" : undefined}>
                 <TableCell className="pl-4">
-                  <Checkbox
-                    aria-label={`Select ${order.order_number}`}
-                    checked={selected.has(order.id)}
-                    onCheckedChange={(on) => toggle(order.id, on)}
-                  />
+                  {!isOldOrder(order) && (
+                    <Checkbox
+                      aria-label={`Select ${order.order_number}`}
+                      checked={selected.has(order.id)}
+                      onCheckedChange={(on) => toggle(order.id, on)}
+                    />
+                  )}
                 </TableCell>
                 <TableCell className={cn("font-medium", struck(order))}>
                   <Link href={`/orders/${order.id}`} className="underline-offset-4 hover:underline">
@@ -365,7 +406,7 @@ export function OrdersView({
                   <OrderDate value={order.shopify_created_at} />
                 </TableCell>
                 <TableCell className={struck(order)}>
-                  <ConsignmentLink id={order.steadfast_consignment_id} />
+                  <ConsignmentLink order={order} />
                 </TableCell>
                 <TableCell className={cn("max-w-56 truncate", struck(order))}>{order.customer_name || "-"}</TableCell>
                 <TableCell className={cn("font-mono text-[13px]", struck(order))}>{order.phone || "-"}</TableCell>
@@ -379,23 +420,23 @@ export function OrdersView({
                   <OrderStatusBadge status={order.order_status} />
                 </TableCell>
                 <TableCell className="pr-4 text-right">
-                  <PrintButton order={order} company={company} />
+                  {!isOldOrder(order) && <PrintButton order={order} company={company} />}
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
-        {orders.length === 0 && <EmptyState filtered={Boolean(q || status || paymentFilter)} />}
+        {orders.length === 0 && <EmptyState filtered={Boolean(q || status || paymentFilter || age !== "new")} />}
       </div>
 
       {/* Mobile cards */}
       <div aria-busy={navPending} className={cn("grid gap-2 transition-opacity md:hidden", navPending && "opacity-50")}>
-        {orders.length > 0 && (
+        {selectable.length > 0 && (
           <label className="flex items-center gap-2 px-1 text-sm text-muted-foreground">
             <Checkbox
               checked={allSelected}
               indeterminate={hasSelection && !allSelected}
-              onCheckedChange={(on) => setSelected(on ? new Set(orders.map((o) => o.id)) : new Set())}
+              onCheckedChange={(on) => setSelected(on ? new Set(selectable.map((o) => o.id)) : new Set())}
             />
             Select all on this page
           </label>
@@ -405,12 +446,14 @@ export function OrdersView({
             key={order.id}
             className={cn("flex gap-3 rounded-lg border p-3", selected.has(order.id) && "border-foreground/40 bg-muted/40")}
           >
-            <Checkbox
-              className="mt-1"
-              aria-label={`Select ${order.order_number}`}
-              checked={selected.has(order.id)}
-              onCheckedChange={(on) => toggle(order.id, on)}
-            />
+            {!isOldOrder(order) && (
+              <Checkbox
+                className="mt-1"
+                aria-label={`Select ${order.order_number}`}
+                checked={selected.has(order.id)}
+                onCheckedChange={(on) => toggle(order.id, on)}
+              />
+            )}
             <div className="grid min-w-0 flex-1 gap-1.5">
               <div className="flex items-center justify-between gap-2">
                 <div className={cn("flex min-w-0 items-baseline gap-2", struck(order))}>
@@ -418,10 +461,10 @@ export function OrdersView({
                     {order.order_number}
                   </Link>
                   <span className="truncate text-xs text-muted-foreground">
-                    <ConsignmentLink id={order.steadfast_consignment_id} />
+                    <ConsignmentLink order={order} />
                   </span>
                 </div>
-                <PrintButton order={order} company={company} />
+                {!isOldOrder(order) && <PrintButton order={order} company={company} />}
               </div>
               <p className={cn("truncate text-sm", struck(order))}>{order.customer_name || "-"}</p>
               <p className="text-xs text-muted-foreground">{orderDateTimeFmt.format(new Date(order.shopify_created_at))}</p>
@@ -442,7 +485,7 @@ export function OrdersView({
         ))}
         {orders.length === 0 && (
           <div className="rounded-lg border">
-            <EmptyState filtered={Boolean(q || status || paymentFilter)} />
+            <EmptyState filtered={Boolean(q || status || paymentFilter || age !== "new")} />
           </div>
         )}
       </div>
@@ -506,7 +549,10 @@ function OrderDate({ value }: { value: string }) {
 /** Cancelled orders are struck through, like in Shopify. */
 const struck = (order: OrderRow) => (order.order_status === "cancelled" ? "text-muted-foreground line-through" : undefined)
 
-function ConsignmentLink({ id }: { id: number | null }) {
+function ConsignmentLink({ order }: { order: OrderRow }) {
+  const id = order.steadfast_consignment_id
+  const old = orderHistory(order).consignment
+  if (old) return <span className="font-mono text-[13px]">{old}</span>
   if (!id) return <span className="text-muted-foreground">-</span>
   return (
     <a
@@ -541,22 +587,25 @@ function FilterSelect({
   value,
   loading,
   onChange,
+  className,
 }: {
   label: string
-  allLabel: string
+  /** The choice for no filter; leave it out when one of the options is always picked. */
+  allLabel?: string
   options: { value: string; label: string }[]
   value: string | null
   loading: boolean
   onChange: (value: string | null) => void
+  className?: string
 }) {
-  const items = [{ value: ALL, label: allLabel }, ...options]
+  const items = allLabel ? [{ value: ALL, label: allLabel }, ...options] : options
   return (
     <Select
       items={items}
       value={value ?? ALL}
       onValueChange={(v) => onChange(v === ALL || !v ? null : (v as string))}
     >
-      <SelectTrigger aria-label={label} className="h-9 w-full sm:w-44">
+      <SelectTrigger aria-label={label} className={cn("h-9 w-full sm:w-44", className)}>
         {loading && <Loader2Icon className="size-3.5 animate-spin text-muted-foreground" />}
         <SelectValue />
       </SelectTrigger>

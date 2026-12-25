@@ -24,6 +24,7 @@ I run an online shop, and every day I was copying orders from Shopify into Stead
 - ⚙️ Settings in five tabs: Profile (your photo, name, email), Business (logo, name, website, invoice footer), Integrations (Shopify and Steadfast, with step-by-step setup help), Backups and Security (change your password with your current one, or get a reset link). Your photo and logo show in the sidebar.
 - 💾 Every night the whole database is saved to private storage, and you can download any backup or make one yourself in Settings.
 - 📅 The orders list shows when each order was placed (from Shopify, in Bangladesh time).
+- 🗂️ **Old orders** from before Shopify (the old website and the courier exports) sit next to the new ones. They can only be looked at. Every order page also lists the customer's other orders.
 - 📱 Works on phones too.
 
 ## 🧰 Tech stack

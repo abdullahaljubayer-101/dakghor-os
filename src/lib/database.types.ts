@@ -151,6 +151,7 @@ export type Database = {
           bkash_paid: number
           bkash_kept: number
           booked: Json | null
+          history: Json | null
           address: string
           business_id: string
           city: string
@@ -190,6 +191,7 @@ export type Database = {
           bkash_paid?: number
           bkash_kept?: number
           booked?: Json | null
+          history?: Json | null
           address?: string
           business_id: string
           city?: string
@@ -229,6 +231,7 @@ export type Database = {
           bkash_paid?: number
           bkash_kept?: number
           booked?: Json | null
+          history?: Json | null
           address?: string
           business_id?: string
           city?: string

@@ -10,11 +10,14 @@ import { buttonVariants } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { requireBusiness } from "@/lib/dal"
-import { formatTaka, orderEditable, orderItems, steadfastChanges, steadfastConsignmentUrl } from "@/lib/orders"
+import { formatTaka, isOldOrder, orderEditable, orderItems, steadfastChanges, steadfastConsignmentUrl } from "@/lib/orders"
 import { cn } from "@/lib/utils"
 
 import { ReceiveReturn } from "../../inventory/returns/receive-return"
+import { CustomerOrders } from "./customer-orders"
 import { CustomerDialog } from "./customer-dialog"
+import { OldOrderAmounts, OldOrderDelivery } from "./old-order"
+import { Info } from "./info"
 import { OrderAmounts } from "./order-amounts"
 import { OrderControls } from "./order-controls"
 import { OrderMoney } from "./order-money"
@@ -57,6 +60,7 @@ async function OrderDetail({ params }: { params: PageProps<"/orders/[id]">["para
   if (!order) notFound()
 
   const items = orderItems(order)
+  const old = isOldOrder(order)
   const changes = steadfastChanges(order)
   const company = { name: business.name, website: business.website ?? "", footer: business.invoice_footer ?? "" }
 
@@ -71,6 +75,8 @@ async function OrderDetail({ params }: { params: PageProps<"/orders/[id]">["para
         <p className="-mt-2 text-sm text-muted-foreground">{dateFmt.format(new Date(order.shopify_created_at))}
           {order.source === "chat" && " · Chat order"}
           {order.source === "phone" && " · Phone order"}
+          {order.source === "website" && " · Old website order, can only be looked at"}
+          {order.source === "sheet" && " · Old order, can only be looked at"}
         </p>
 
         {changes.length > 0 && <SteadfastNotice orderId={order.id} changes={changes} consignmentId={order.steadfast_consignment_id} />}
@@ -119,93 +125,89 @@ async function OrderDetail({ params }: { params: PageProps<"/orders/[id]">["para
             )}
           </CardHeader>
           <CardContent className="grid gap-3 text-sm">
-            {items.length === 0 && <p className="text-muted-foreground">No items.</p>}
+            {items.length === 0 && <p className="text-muted-foreground">{old ? "The products were not written down." : "No items."}</p>}
             {items.map((item, i) => (
               <div key={i} className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
                   <p className="font-medium">{item.name}</p>
                   <p className="text-muted-foreground">
-                    {item.quantity} × {formatTaka(item.unitPrice)}
+                    {item.quantity} ×{old && !item.unitPrice ? "" : ` ${formatTaka(item.unitPrice)}`}
                   </p>
                 </div>
-                <p className="shrink-0 font-medium">{formatTaka(item.total)}</p>
+                {(!old || item.unitPrice > 0) && <p className="shrink-0 font-medium">{formatTaka(item.total)}</p>}
               </div>
             ))}
-            <OrderAmounts order={order} />
+            {old ? <OldOrderAmounts order={order} /> : <OrderAmounts order={order} />}
           </CardContent>
         </Card>
+        {order.phone && <CustomerOrders orderId={order.id} phone={order.phone} />}
       </div>
 
-      <div className="grid gap-4">
-        <OrderControls order={order} company={company} steadfastConnected={business.steadfast_connected} />
+      {old ? (
+        <OldOrderDelivery order={order} />
+      ) : (
+        <div className="grid gap-4">
+          <OrderControls order={order} company={company} steadfastConnected={business.steadfast_connected} />
 
-        {order.return_state === "waiting" && (
+          {order.return_state === "waiting" && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Parcel coming back</CardTitle>
+              </CardHeader>
+              <CardContent className="grid justify-items-start gap-3 text-sm">
+                <p className="text-muted-foreground">Its products go back into stock when you press Received.</p>
+                <ReceiveReturn orderId={order.id} orderNumber={order.order_number} items={items} />
+              </CardContent>
+            </Card>
+          )}
+
+          {money && <OrderMoney money={money} />}
+
           <Card>
             <CardHeader>
-              <CardTitle>Parcel coming back</CardTitle>
+              <CardTitle>Steadfast</CardTitle>
             </CardHeader>
-            <CardContent className="grid justify-items-start gap-3 text-sm">
-              <p className="text-muted-foreground">Its products go back into stock when you press Received.</p>
-              <ReceiveReturn orderId={order.id} orderNumber={order.order_number} items={items} />
+            <CardContent className="grid gap-3 text-sm">
+              <Info
+                label="Consignment ID"
+                value={
+                  order.steadfast_consignment_id ? (
+                    <a
+                      href={steadfastConsignmentUrl(order.steadfast_consignment_id)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-mono underline underline-offset-4"
+                    >
+                      {order.steadfast_consignment_id}
+                    </a>
+                  ) : null
+                }
+              />
+              <Info
+                label="Tracking code"
+                value={
+                  order.steadfast_tracking_code ? (
+                    <a
+                      href={`https://steadfast.com.bd/t/${order.steadfast_tracking_code}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-mono underline underline-offset-4"
+                    >
+                      {order.steadfast_tracking_code}
+                    </a>
+                  ) : null
+                }
+              />
+              <Info label="Steadfast status" value={order.steadfast_status?.replaceAll("_", " ")} />
+              <Info
+                label="Last checked"
+                value={order.steadfast_checked_at ? dateFmt.format(new Date(order.steadfast_checked_at)) : null}
+              />
+              {order.returned_at && <Info label="Came back" value={dateFmt.format(new Date(order.returned_at))} />}
             </CardContent>
           </Card>
-        )}
-
-        {money && <OrderMoney money={money} />}
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Steadfast</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-3 text-sm">
-            <Info
-              label="Consignment ID"
-              value={
-                order.steadfast_consignment_id ? (
-                  <a
-                    href={steadfastConsignmentUrl(order.steadfast_consignment_id)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="font-mono underline underline-offset-4"
-                  >
-                    {order.steadfast_consignment_id}
-                  </a>
-                ) : null
-              }
-            />
-            <Info
-              label="Tracking code"
-              value={
-                order.steadfast_tracking_code ? (
-                  <a
-                    href={`https://steadfast.com.bd/t/${order.steadfast_tracking_code}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="font-mono underline underline-offset-4"
-                  >
-                    {order.steadfast_tracking_code}
-                  </a>
-                ) : null
-              }
-            />
-            <Info label="Steadfast status" value={order.steadfast_status?.replaceAll("_", " ")} />
-            <Info
-              label="Last checked"
-              value={order.steadfast_checked_at ? dateFmt.format(new Date(order.steadfast_checked_at)) : null}
-            />
-            {order.returned_at && <Info label="Came back" value={dateFmt.format(new Date(order.returned_at))} />}
-          </CardContent>
-        </Card>
-      </div>
-    </div>
-  )
-}
-
-function Info({ label, value, className }: { label: string; value: React.ReactNode; className?: string }) {
-  return (
-    <div className={className}>
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <div className="mt-0.5 break-words">{value || <span className="text-muted-foreground">-</span>}</div>
+        </div>
+      )}
     </div>
   )
 }

@@ -44,6 +44,7 @@ import {
   isPaid,
   isPaymentStatus,
   itemsNote,
+  LIVE_SOURCES,
   normalizeBdPhone,
   orderItems,
   orderLabel,
@@ -123,7 +124,7 @@ export async function sendToSteadfastAction(orderIds: string[]): Promise<ActionR
   const creds = await getSteadfastCredentials(ctx)
   if (!creds) return fail("Connect Steadfast in Settings first.")
 
-  const { data: orders, error } = await ctx.supabase.from("orders").select("*").in("id", parsed.data)
+  const { data: orders, error } = await ctx.supabase.from("orders").select("*").in("id", parsed.data).in("source", LIVE_SOURCES)
   if (error) return fail(errorMessage(error))
 
   const problems: string[] = []
@@ -501,6 +502,7 @@ export async function updateStatusesAction(input: {
     .select("*")
     .eq("business_id", ctx.business.id)
     .in("id", ids)
+    .in("source", LIVE_SOURCES)
   if (error) return fail(errorMessage(error))
 
   // Every change Shopify can show is made there first; an order Shopify refuses is left unchanged here.

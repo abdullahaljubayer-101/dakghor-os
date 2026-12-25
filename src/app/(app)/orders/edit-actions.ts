@@ -25,6 +25,7 @@ import {
   DELIVERY_OPTIONS,
   deliveryOption,
   formatTaka,
+  LIVE_SOURCES,
   normalizeBdPhone,
   orderEditable,
   orderItems,
@@ -75,7 +76,7 @@ const quantity = z.number("Enter a quantity.").int("Quantities are whole numbers
 const addedSchema = z.array(z.object({ productId: z.uuid(), quantity: quantity.min(1, "Quantities start at 1.") })).max(50)
 
 async function loadOrder(ctx: SessionContext, id: string): Promise<OrderRow | null> {
-  const { data, error } = await ctx.supabase.from("orders").select("*").eq("business_id", ctx.business.id).eq("id", id).maybeSingle()
+  const { data, error } = await ctx.supabase.from("orders").select("*").eq("business_id", ctx.business.id).eq("id", id).in("source", LIVE_SOURCES).maybeSingle()
   if (error) throw error
   return data
 }
