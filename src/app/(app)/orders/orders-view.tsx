@@ -17,7 +17,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react"
 import { toast } from "sonner"
 
 import { showResult } from "@/components/action-result"
-import { ConnectPrinterButton, PrintButton } from "@/components/printer/printer-buttons"
+import { ConnectPrinterButton } from "@/components/printer/printer-buttons"
 import { OrderStatusBadge, PaymentStatusBadge } from "@/components/status-badges"
 import { NO_CHANGE, StatusSelect } from "@/components/status-select"
 import { Button, buttonVariants } from "@/components/ui/button"
@@ -31,6 +31,7 @@ import type { InvoiceCompany } from "@/lib/printer/render"
 import { cn } from "@/lib/utils"
 
 import { fetchOrdersAction, sendToSteadfastAction, syncOrderStatusAction, updateStatusesAction } from "./actions"
+import { OrderAction } from "./order-action"
 
 /** Which orders the list shows: those since Shopify, the older ones, or both. */
 export type OrderAge = "new" | "old" | "all"
@@ -420,7 +421,7 @@ export function OrdersView({
                   <OrderStatusBadge status={order.order_status} />
                 </TableCell>
                 <TableCell className="pr-4 text-right">
-                  {!isOldOrder(order) && <PrintButton order={order} company={company} />}
+                  <OrderAction order={order} company={company} steadfastConnected={steadfastConnected} disabled={busy !== null} />
                 </TableCell>
               </TableRow>
             ))}
@@ -464,7 +465,7 @@ export function OrdersView({
                     <ConsignmentLink order={order} />
                   </span>
                 </div>
-                {!isOldOrder(order) && <PrintButton order={order} company={company} />}
+                <OrderAction order={order} company={company} steadfastConnected={steadfastConnected} disabled={busy !== null} />
               </div>
               <p className={cn("truncate text-sm", struck(order))}>{order.customer_name || "-"}</p>
               <p className="text-xs text-muted-foreground">{orderDateTimeFmt.format(new Date(order.shopify_created_at))}</p>

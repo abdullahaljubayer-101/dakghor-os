@@ -57,13 +57,10 @@ export function PrintButton({
   order,
   company,
   size = "sm",
-  suffix = "",
 }: {
   order: OrderRow
   company: InvoiceCompany
   size?: "sm" | "default"
-  /** e.g. " invoice" -> "Print invoice" / "Reprint invoice". */
-  suffix?: string
 }) {
   const { print, printingId } = usePrinter()
   const [printedHere, setPrintedHere] = useState(false)
@@ -87,7 +84,7 @@ export function PrintButton({
       }}
     >
       {busy ? <Loader2Icon className="animate-spin" /> : <PrinterIcon />}
-      {busy ? "Printing…" : (printed ? "Reprint" : "Print") + suffix}
+      {busy ? "Printing…" : printed ? "Reprint" : "Print"}
     </Button>
   )
 }

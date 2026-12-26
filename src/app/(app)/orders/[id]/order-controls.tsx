@@ -4,7 +4,7 @@ import { Loader2Icon } from "lucide-react"
 import { useState, useTransition } from "react"
 
 import { showResult } from "@/components/action-result"
-import { ConnectPrinterButton, PrintButton } from "@/components/printer/printer-buttons"
+import { ConnectPrinterButton } from "@/components/printer/printer-buttons"
 import { NO_CHANGE, StatusSelect } from "@/components/status-select"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -13,10 +13,12 @@ import { ORDER_STATUSES, SETTABLE_PAYMENT_STATUSES } from "@/lib/orders"
 import type { InvoiceCompany } from "@/lib/printer/render"
 
 import { updateStatusesAction } from "../actions"
+import { OrderAction } from "../order-action"
 
 export function OrderControls({
   order,
   company,
+  steadfastConnected,
 }: {
   order: OrderRow
   company: InvoiceCompany
@@ -53,9 +55,9 @@ export function OrderControls({
           {pending && <Loader2Icon className="animate-spin" />}
           Update
         </Button>
-        <div className="grid grid-cols-2 gap-2 border-t pt-3 [&_button]:w-full">
+        <div className="grid grid-cols-2 items-center gap-2 border-t text-center pt-3 [&_button]:w-full">
           <ConnectPrinterButton />
-          <PrintButton order={order} company={company} size="default" suffix=" invoice" />
+          <OrderAction order={order} company={company} steadfastConnected={steadfastConnected} disabled={pending} size="default" />
         </div>
       </CardContent>
     </Card>
