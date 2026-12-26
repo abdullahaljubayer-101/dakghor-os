@@ -63,8 +63,6 @@ export async function syncPayouts(
   sf: SteadfastCredentials,
   shop: ShopifyCredentials,
   token: () => Promise<string>,
-  /** The background job only pays orders already Complete; the rest wait for Sync Order Status. */
-  { completeOnly = false } = {},
 ): Promise<PayoutSyncResult> {
   const problems: string[] = []
   const parcels: PayoutParcel[] = []
@@ -164,7 +162,7 @@ export async function syncPayouts(
   )
 
   // Orders paid out by Steadfast but still Unpaid here.
-  let dueQuery = ctx.supabase
+  const { data: due, error: dueError } = await ctx.supabase
     .from("steadfast_payout_items")
     .select("order_id, steadfast_payouts!inner(status_label), orders!inner(id, order_number, shopify_order_id, payment_status, order_status)")
     .eq("business_id", ctx.business.id)
@@ -172,8 +170,6 @@ export async function syncPayouts(
     .eq("steadfast_payouts.status_label", "paid")
     .eq("orders.payment_status", "unpaid")
     .neq("orders.order_status", "cancelled")
-  if (completeOnly) dueQuery = dueQuery.eq("orders.order_status", "complete")
-  const { data: due, error: dueError } = await dueQuery
   if (dueError) throw dueError
 
   const paidOrders: string[] = []

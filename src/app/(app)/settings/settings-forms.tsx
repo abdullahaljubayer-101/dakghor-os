@@ -243,8 +243,8 @@ export function SettingsForms({
           </div>
         </Section>
         <Section
-          title="Payout check"
-          description="Every 3 hours DakghorOS looks for new Steadfast payouts and puts them in the cash book."
+          title="Order sync"
+          description="Every 3 hours Sync Order Status runs by itself: delivered and returned parcels, and new Steadfast payouts."
         >
           <div className="max-w-xl">
             <JobRunList runs={runs.filter((r) => r.job === "payouts").slice(0, 5)} empty="Not run yet." />

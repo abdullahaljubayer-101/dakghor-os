@@ -21,6 +21,8 @@ import { codAmount, formatTaka, ORDER_STATUSES } from "@/lib/orders"
 import { dateFmt, loadOrderFacts, loadPayouts, monthStartDhaka, sum } from "@/lib/stats"
 import { cn } from "@/lib/utils"
 
+import { RefundsDue } from "./refunds-due"
+
 export const metadata: Metadata = { title: "Dashboard" }
 
 export default function DashboardPage() {
@@ -38,11 +40,17 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
 
 async function DashboardContent() {
   const ctx = await requireBusiness()
-  const [orders, payouts, { count: returns }, { data: stock }] = await Promise.all([
+  const [orders, payouts, { count: returns }, { data: stock }, { data: refunds }] = await Promise.all([
     loadOrderFacts(ctx),
     loadPayouts(ctx),
     ctx.supabase.from("orders").select("id", { count: "exact", head: true }).eq("business_id", ctx.business.id).eq("return_state", "waiting"),
     ctx.supabase.from("product_totals").select("low, sold_out").eq("business_id", ctx.business.id).maybeSingle(),
+    ctx.supabase
+      .from("orders")
+      .select("id, order_number, customer_name, phone, refund_due")
+      .eq("business_id", ctx.business.id)
+      .gt("refund_due", 0)
+      .order("updated_at"),
   ])
 
   const live = orders.filter((o) => o.order_status !== "cancelled")
@@ -65,6 +73,8 @@ async function DashboardContent() {
 
   return (
     <>
+      {refunds && refunds.length > 0 && <RefundsDue orders={refunds} />}
+
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="To send"

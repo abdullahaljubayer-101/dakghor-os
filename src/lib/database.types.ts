@@ -56,6 +56,7 @@ export type Database = {
           steadfast_connected: boolean
           steadfast_initial_sync_at: string | null
           steadfast_rejections: string[]
+          sync_started_at: string | null
           updated_at: string
           website: string | null
         }
@@ -75,6 +76,7 @@ export type Database = {
           steadfast_connected?: boolean
           steadfast_initial_sync_at?: string | null
           steadfast_rejections?: string[]
+          sync_started_at?: string | null
           updated_at?: string
           website?: string | null
         }
@@ -94,6 +96,7 @@ export type Database = {
           steadfast_connected?: boolean
           steadfast_initial_sync_at?: string | null
           steadfast_rejections?: string[]
+          sync_started_at?: string | null
           updated_at?: string
           website?: string | null
         }
@@ -154,6 +157,7 @@ export type Database = {
           history: Json | null
           usual_delivery: number | null
           shopify_paid_seen: boolean
+          refund_due: number
           address: string
           business_id: string
           city: string
@@ -196,6 +200,7 @@ export type Database = {
           history?: Json | null
           usual_delivery?: number | null
           shopify_paid_seen?: boolean
+          refund_due?: number
           address?: string
           business_id: string
           city?: string
@@ -238,6 +243,7 @@ export type Database = {
           history?: Json | null
           usual_delivery?: number | null
           shopify_paid_seen?: boolean
+          refund_due?: number
           address?: string
           business_id?: string
           city?: string
