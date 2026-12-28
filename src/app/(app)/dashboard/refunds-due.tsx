@@ -14,13 +14,13 @@ import { refundSentAction } from "../orders/actions"
 
 type Due = Pick<OrderRow, "id" | "order_number" | "customer_name" | "phone" | "refund_due">
 
-/** Cancelled orders whose bKash money still has to be sent back by hand. */
+/** Cancelled or cheaper orders whose bKash money still has to be sent back by hand. */
 export function RefundsDue({ orders }: { orders: Due[] }) {
   return (
     <Card>
       <CardHeader>
         <CardTitle>Send back by bKash</CardTitle>
-        <CardDescription>These orders were cancelled after the customer paid. Shopify already has the refund.</CardDescription>
+        <CardDescription>These customers paid, and then their order was cancelled or became cheaper.</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3">
         {orders.map((o) => (

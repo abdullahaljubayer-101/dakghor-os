@@ -13,6 +13,7 @@ import {
 } from "@/lib/integrations/shopify"
 import { recordBkashRefund } from "@/lib/integrations/shopify-orders"
 import { getBalance, getDeliveryStatus, SteadfastAuthError, SteadfastError } from "@/lib/integrations/steadfast"
+import { refreshOrders } from "@/lib/order-refresh"
 import { deliveryKept, formatTaka, isPaid, orderLabel, orderStatusFromSteadfast, wasSent } from "@/lib/orders"
 import { syncPayouts } from "@/lib/payouts"
 import { recordOrderStock } from "@/lib/stock"
@@ -166,6 +167,15 @@ async function sync(ctx: BusinessContext, earlierRejections: string[]): Promise<
   if (!shopCreds) return fail("Connect Shopify in Settings first.")
   const token = shopifySession(shopCreds)
 
+  // Changes made in Shopify come in live; this catches any message that never arrived.
+  const problems: string[] = []
+  let edited: string[] = []
+  try {
+    edited = await refreshOrders(ctx, shopCreds)
+  } catch (e) {
+    problems.push(`Changes made in Shopify: ${errorMessage(e)}`)
+  }
+
   let processing: OrderRow[]
   let pending: OrderRow[]
   try {
@@ -185,7 +195,6 @@ async function sync(ctx: BusinessContext, earlierRejections: string[]): Promise<
   const budget = Math.min(MAX_REJECTIONS_PER_RUN, MAX_REJECTIONS_IN_WINDOW - rejections.length)
 
   const counts = { complete: 0, cancelled: 0, processing: 0, notFound: 0, unchecked: 0 }
-  const problems: string[] = []
   let stopped: string | null = null
   let rejectedThisRun = 0
   let bkashNotes = ""
@@ -297,6 +306,7 @@ async function sync(ctx: BusinessContext, earlierRejections: string[]): Promise<
         "."
       : "No Pending or Processing orders to check.") +
     paymentNote +
+    (edited.length ? ` Changed in Shopify: ${edited.slice(0, 10).join("; ")}.` : "") +
     bkashNotes +
     (counts.unchecked && !stopped
       ? ` ${counts.unchecked} left for the next run, to keep your Steadfast keys from being locked. Run Sync again in about 5 minutes.`

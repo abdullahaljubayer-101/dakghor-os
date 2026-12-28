@@ -32,7 +32,7 @@ import {
   type OrderItem,
 } from "@/lib/orders"
 import { importShopifyOrder } from "@/lib/order-import"
-import { recordOrderEdit, settleLevels } from "@/lib/stock"
+import { itemChanges, recordOrderEdit, settleLevels } from "@/lib/stock"
 
 import type { ActionResult } from "./actions"
 
@@ -125,10 +125,19 @@ async function checkStock(ctx: SessionContext, creds: ShopifyCredentials, wanted
   return new Map(products.map((p) => [p.id, p.shopify_variant_id]))
 }
 
-const countByVariant = (items: OrderItem[]) => {
-  const counts = new Map<number, number>()
-  for (const i of items) if (i.variantId) counts.set(i.variantId, (counts.get(i.variantId) ?? 0) + i.quantity)
-  return counts
+/**
+ * Shopify also sends a message about changes made here. While `work` runs that message is ignored, or the same
+ * change would be counted twice. The mark ends by itself if this crashes, and the next sync looks again.
+ */
+async function whileChanging<T>(ctx: SessionContext, id: string, work: () => Promise<T>): Promise<T> {
+  const mark = (changing_until: string | null) => ctx.supabase.from("orders").update({ changing_until }).eq("id", id)
+  const { error } = await mark(new Date(Date.now() + 2 * 60 * 1000).toISOString())
+  if (error) throw error
+  try {
+    return await work()
+  } finally {
+    await mark(null)
+  }
 }
 
 /** Writes down here what an edit changed in Shopify: products, amounts, stock, cost and what is paid. */
@@ -143,6 +152,7 @@ async function saveEdit(ctx: SessionContext, creds: ShopifyCredentials, order: O
   const freeDelivery = Math.max(0, Number(order.shopify_discount) - Math.max(0, gross(before) - oldSubtotal))
   const paid = Number(order.bkash_paid)
   const paidUp = paid > 0 && paid >= total
+  const sendBack = Math.max(0, Math.round((paid - total) * 100) / 100)
 
   const { error } = await ctx.supabase
     .from("orders")
@@ -157,17 +167,15 @@ async function saveEdit(ctx: SessionContext, creds: ShopifyCredentials, order: O
       total_amount: total,
       payment_status: paidUp ? "paid_bkash" : total === 0 ? order.payment_status : "unpaid",
       bkash_paid: Math.min(paid, total),
+      ...(sendBack ? { refund_due: Number(order.refund_due) + sendBack } : {}), // stays on the Dashboard until it was sent
       ...booked(order),
     })
     .eq("id", order.id)
   if (error) throw error
 
   // The order is right from here on; stock and cost catch up by themselves at night if this part fails.
-  const now = countByVariant(fetched.items)
-  const was = countByVariant(before)
-  const changes = new Map([...new Set([...now.keys(), ...was.keys()])].map((v) => [v, (now.get(v) ?? 0) - (was.get(v) ?? 0)]))
   try {
-    const cost = await recordOrderEdit(ctx, creds, order.id, changes)
+    const cost = await recordOrderEdit(ctx, creds, order.id, itemChanges(before, fetched.items))
     if (order.product_cost !== null && cost !== 0) {
       await ctx.supabase
         .from("orders")
@@ -178,7 +186,7 @@ async function saveEdit(ctx: SessionContext, creds: ShopifyCredentials, order: O
   } catch (e) {
     console.error("[order edit stock]", e)
   }
-  return { sendBack: Math.max(0, Math.round((paid - total) * 100) / 100) }
+  return { sendBack }
 }
 
 const editSchema = z.object({
@@ -236,10 +244,12 @@ export async function editOrderAction(input: z.input<typeof editSchema>): Promis
       expectedTotal,
     }
     const stage = order.order_status as "pending" | "hold" | "processing"
-    const { result: total, note } = await withOpenOrder(creds, token, order.shopify_order_id, stage, () =>
-      editOrder(creds, token, order.shopify_order_id!, change, true),
-    )
-    const { sendBack } = await saveEdit(ctx, creds, order, change, total)
+    const { total, note, sendBack } = await whileChanging(ctx, order.id, async () => {
+      const { result, note } = await withOpenOrder(creds, token, order.shopify_order_id!, stage, () =>
+        editOrder(creds, token, order.shopify_order_id!, change, true),
+      )
+      return { total: result, note, ...(await saveEdit(ctx, creds, order, change, result)) }
+    })
     let money = ""
     if (sendBack > 0) {
       money = ` Send ${formatTaka(sendBack)} back to the customer by bKash.`
@@ -382,8 +392,10 @@ export async function createOrderAction(input: z.input<typeof newOrderSchema>): 
     if (discount > 0) {
       try {
         const change: OrderChange = { quantities: [], added: [], deliveryTitle: delivery, deliveryCharge, discount, expectedTotal }
-        const total = await editOrder(creds, token, shopifyId, change, false)
-        await saveEdit(ctx, creds, order, change, total)
+        const made = order
+        await whileChanging(ctx, made.id, async () =>
+          saveEdit(ctx, creds, made, change, await editOrder(creds, token, shopifyId, change, false)),
+        )
         order = (await loadOrder(ctx, order.id))!
       } catch (e) {
         problems.push(`The discount was not added: ${e instanceof TotalMismatch ? e.message : errorMessage(e)}`)

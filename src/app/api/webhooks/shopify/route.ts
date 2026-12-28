@@ -29,6 +29,7 @@ export async function POST(request: Request) {
     const id = Number(topic === "inventory_levels/update" ? message.inventory_item_id : message.id)
     if (Number.isSafeInteger(id) && id > 0) {
       if (topic === "orders/create" || topic === "orders/cancelled") await importShopifyOrder(ctx, creds, id)
+      else if (topic === "orders/updated") await refreshOrders(ctx, creds, { shopifyId: id })
       else if (topic === "orders/paid") await refreshOrders(ctx, creds, { shopifyId: id, paidOnly: true })
       else if (topic.startsWith("products/")) await syncProduct(ctx, creds, id)
       else if (topic === "inventory_levels/update") await settleLevels(ctx, creds, [id])

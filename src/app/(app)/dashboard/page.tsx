@@ -17,10 +17,11 @@ import { PageHeader, StatCard } from "@/components/stat-card"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { requireBusiness } from "@/lib/dal"
-import { codAmount, formatTaka, ORDER_STATUSES } from "@/lib/orders"
+import { codAmount, formatTaka, ORDER_STATUSES, steadfastChanges } from "@/lib/orders"
 import { dateFmt, loadOrderFacts, loadPayouts, monthStartDhaka, sum } from "@/lib/stats"
 import { cn } from "@/lib/utils"
 
+import { SteadfastNotice } from "../orders/[id]/steadfast-notice"
 import { RefundsDue } from "./refunds-due"
 
 export const metadata: Metadata = { title: "Dashboard" }
@@ -40,7 +41,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
 
 async function DashboardContent() {
   const ctx = await requireBusiness()
-  const [orders, payouts, { count: returns }, { data: stock }, { data: refunds }] = await Promise.all([
+  const [orders, payouts, { count: returns }, { data: stock }, { data: refunds }, { data: booked }] = await Promise.all([
     loadOrderFacts(ctx),
     loadPayouts(ctx),
     ctx.supabase.from("orders").select("id", { count: "exact", head: true }).eq("business_id", ctx.business.id).eq("return_state", "waiting"),
@@ -51,7 +52,20 @@ async function DashboardContent() {
       .eq("business_id", ctx.business.id)
       .gt("refund_due", 0)
       .order("updated_at"),
+    ctx.supabase
+      .from("orders")
+      .select("*")
+      .eq("business_id", ctx.business.id)
+      .eq("order_status", "processing")
+      .not("booked", "is", null)
+      .order("shopify_created_at"),
   ])
+
+  // Orders that changed after they were sent, here or in Shopify.
+  const toChange = (booked ?? []).flatMap((o) => {
+    const changes = steadfastChanges(o)
+    return changes.length ? [{ id: o.id, number: o.order_number, consignmentId: o.steadfast_consignment_id, changes }] : []
+  })
 
   const live = orders.filter((o) => o.order_status !== "cancelled")
   const toSend = live.filter((o) => o.order_status === "pending" || o.order_status === "hold")
@@ -73,6 +87,13 @@ async function DashboardContent() {
 
   return (
     <>
+      {toChange.length > 0 && (
+        <section className="grid gap-3">
+          {toChange.map((o) => (
+            <SteadfastNotice key={o.id} orderId={o.id} orderNumber={o.number} changes={o.changes} consignmentId={o.consignmentId} />
+          ))}
+        </section>
+      )}
       {refunds && refunds.length > 0 && <RefundsDue orders={refunds} />}
 
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

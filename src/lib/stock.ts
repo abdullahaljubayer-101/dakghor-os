@@ -15,7 +15,7 @@ import {
   updateVariant,
   type StockReason,
 } from "@/lib/integrations/shopify-products"
-import { orderItems } from "@/lib/orders"
+import { orderItems, type OrderItem } from "@/lib/orders"
 
 /** Copies every product from Shopify, and writes down stock changes nobody told us about. */
 export async function syncProducts(ctx: BusinessContext, creds: ShopifyCredentials) {
@@ -106,6 +106,17 @@ export async function recordOrderStock(
   } catch (e) {
     console.error("[order stock]", e)
   }
+}
+
+/** How many more (or fewer) of each Shopify variant there are in `after`. */
+export function itemChanges(before: OrderItem[], after: OrderItem[]): Map<number, number> {
+  const changes = new Map<number, number>()
+  const count = (items: OrderItem[], sign: 1 | -1) => {
+    for (const i of items) if (i.variantId) changes.set(i.variantId, (changes.get(i.variantId) ?? 0) + sign * i.quantity)
+  }
+  count(before, -1)
+  count(after, 1)
+  return changes
 }
 
 /**

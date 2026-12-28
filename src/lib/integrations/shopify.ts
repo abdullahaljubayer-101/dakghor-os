@@ -342,16 +342,20 @@ export async function fetchOrders(creds: ShopifyCredentials, shopifyOrderIds: nu
 
 // ---------- Webhooks ----------
 
-/** Shopify calls DakghorOS on these, sending only the ID; the rest is read from Shopify. */
-const WEBHOOK_TOPICS = [
-  { topic: "ORDERS_CREATE", field: "id" },
-  { topic: "ORDERS_CANCELLED", field: "id" },
-  { topic: "ORDERS_PAID", field: "id" },
-  { topic: "PRODUCTS_CREATE", field: "id" },
-  { topic: "PRODUCTS_UPDATE", field: "id" },
-  { topic: "PRODUCTS_DELETE", field: "id" },
-  { topic: "INVENTORY_LEVELS_UPDATE", field: "inventory_item_id" },
-] as const
+/**
+ * Shopify calls DakghorOS on these, sending only the ID; the rest is read from Shopify. The time is there because
+ * Shopify drops a message that looks the same as one it sent a moment ago, and with it the second of two quick changes.
+ */
+const WEBHOOK_TOPICS: { topic: string; fields: string[] }[] = [
+  { topic: "ORDERS_CREATE", fields: ["id", "updated_at"] },
+  { topic: "ORDERS_UPDATED", fields: ["id", "updated_at"] },
+  { topic: "ORDERS_CANCELLED", fields: ["id", "updated_at"] },
+  { topic: "ORDERS_PAID", fields: ["id", "updated_at"] },
+  { topic: "PRODUCTS_CREATE", fields: ["id", "updated_at"] },
+  { topic: "PRODUCTS_UPDATE", fields: ["id", "updated_at"] },
+  { topic: "PRODUCTS_DELETE", fields: ["id"] },
+  { topic: "INVENTORY_LEVELS_UPDATE", fields: ["inventory_item_id", "updated_at"] },
+]
 
 /**
  * What each order's products cost, from the "Cost per item" of the products in Shopify. Null when an item has no
@@ -399,29 +403,32 @@ export async function fetchProductCosts(
   return costs
 }
 
-/** Makes sure Shopify calls `uri` on every topic above. Returns the topics that had to be added. */
+/** Makes sure Shopify calls `uri` on every topic above. Returns the topics that had to be added or changed. */
 export async function ensureWebhooks(creds: ShopifyCredentials, uri: string): Promise<string[]> {
   const token = await getAccessToken(creds)
-  const data = await graphql<{ webhookSubscriptions: { nodes: { topic: string; uri: string }[] } }>(
+  const data = await graphql<{ webhookSubscriptions: { nodes: { id: string; topic: string; uri: string; includeFields: string[] }[] } }>(
     creds,
     token,
-    `query Webhooks { webhookSubscriptions(first: 100) { nodes { topic uri } } }`,
+    `query Webhooks { webhookSubscriptions(first: 100) { nodes { id topic uri includeFields } } }`,
     {},
   )
   const added: string[] = []
-  for (const { topic, field } of WEBHOOK_TOPICS) {
-    if (data.webhookSubscriptions.nodes.some((n) => n.topic === topic && n.uri === uri)) continue
-    const result = await graphql<{ webhookSubscriptionCreate: { userErrors: { message: string }[] } }>(
+  for (const { topic, fields } of WEBHOOK_TOPICS) {
+    const known = data.webhookSubscriptions.nodes.find((n) => n.topic === topic && n.uri === uri)
+    if (known && [...known.includeFields].sort().join() === [...fields].sort().join()) continue
+    const result = await graphql<{ saved: { userErrors: { message: string }[] } }>(
       creds,
       token,
-      `mutation AddWebhook($topic: WebhookSubscriptionTopic!, $webhookSubscription: WebhookSubscriptionInput!) {
-        webhookSubscriptionCreate(topic: $topic, webhookSubscription: $webhookSubscription) {
-          userErrors { message }
-        }
-      }`,
-      { topic, webhookSubscription: { uri, format: "JSON", includeFields: [field] } },
+      known
+        ? `mutation ChangeWebhook($id: ID!, $webhook: WebhookSubscriptionInput!) {
+            saved: webhookSubscriptionUpdate(id: $id, webhookSubscription: $webhook) { userErrors { message } }
+          }`
+        : `mutation AddWebhook($topic: WebhookSubscriptionTopic!, $webhook: WebhookSubscriptionInput!) {
+            saved: webhookSubscriptionCreate(topic: $topic, webhookSubscription: $webhook) { userErrors { message } }
+          }`,
+      { ...(known ? { id: known.id } : { topic }), webhook: { uri, format: "JSON", includeFields: fields } },
     )
-    const errors = result.webhookSubscriptionCreate.userErrors
+    const errors = result.saved.userErrors
     if (errors.length) throw new ShopifyError(`Shopify webhook: ${errors.map((e) => e.message).join("; ")}`)
     added.push(topic)
   }

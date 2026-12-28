@@ -6,6 +6,7 @@ import type { Database, Json, OrderRow } from "@/lib/database.types"
 import { eachLimit } from "@/lib/each-limit"
 import { fetchOrders, type FetchedOrder } from "@/lib/integrations/shopify"
 import { importShopifyOrder } from "@/lib/order-import"
+import { itemChanges, recordOrderEdit } from "@/lib/stock"
 import { bookingDetails, formatTaka, isPaid, LIVE_SOURCES, normalizeBdPhone, orderItems, paymentLabel, type OrderItem } from "@/lib/orders"
 
 type OrderUpdate = Database["public"]["Tables"]["orders"]["Update"]
@@ -45,6 +46,7 @@ function changesFrom(order: OrderRow, shop: FetchedOrder): { update: OrderUpdate
       // The same as an edit made here: the rider collects what is missing, or the difference is sent back.
       update.payment_status = wasPaid >= total ? "paid_bkash" : "unpaid"
       update.bkash_paid = Math.min(wasPaid, total)
+      if (wasPaid > total) update.refund_due = round(Number(order.refund_due) + wasPaid - total)
       if (wasPaid > total) what.push(`send ${formatTaka(wasPaid - total)} back by bKash`)
     }
   }
@@ -81,12 +83,15 @@ function changesFrom(order: OrderRow, shop: FetchedOrder): { update: OrderUpdate
  * Takes over what was changed in Shopify itself on orders that aren't finished: paid by bKash, products, price,
  * customer, cancelled. Returns one line per order that changed. `paidOnly` is for the live message about a payment,
  * which also arrives while DakghorOS is still saving a change of its own.
+ * `shopifyId` is for live messages: when the order is being changed here at the same moment, it looks again.
  */
 export async function refreshOrders(
   ctx: BusinessContext,
   creds: ShopifyCredentials,
-  { ids, shopifyId, paidOnly = false }: { ids?: string[]; shopifyId?: number; paidOnly?: boolean } = {},
+  options: { ids?: string[]; shopifyId?: number; paidOnly?: boolean } = {},
+  tries = 3,
 ): Promise<string[]> {
+  const { ids, shopifyId, paidOnly = false } = options
   let query = ctx.supabase
     .from("orders")
     .select("*")
@@ -94,6 +99,7 @@ export async function refreshOrders(
     .in("source", LIVE_SOURCES)
     .in("order_status", [...OPEN])
     .not("shopify_order_id", "is", null)
+    .or(`changing_until.is.null,changing_until.lt.${new Date().toISOString()}`)
   if (ids) query = query.in("id", ids)
   if (shopifyId) query = query.eq("shopify_order_id", shopifyId)
   const { data: orders, error } = await query.order("shopify_created_at", { ascending: false }).limit(1000)
@@ -102,6 +108,7 @@ export async function refreshOrders(
 
   const inShopify = await fetchOrders(creds, orders.map((o) => o.shopify_order_id!))
   const changed: string[] = []
+  let missed = false
   await eachLimit(orders.filter(isOpen), 6, async (order) => {
     const shop = inShopify.get(order.shopify_order_id!)
     if (!shop) return
@@ -121,9 +128,18 @@ export async function refreshOrders(
       .eq("updated_at", order.updated_at)
       .select("id")
     if (saveError) throw saveError
-    if (!data.length) return
+    if (!data.length) return void (missed = true)
+    if (found.update.items) {
+      // Shopify already moved the stock. This says which order it was for; the nightly check corrects what fails.
+      try {
+        await recordOrderEdit(ctx, creds, order.id, itemChanges(orderItems(order), shop.items))
+      } catch (e) {
+        console.error("[order edit stock]", e)
+      }
+    }
     if (found.update.product_cost === null) await trySaveProductCosts(ctx, creds, order.shopify_order_id!)
     if (found.what.length) changed.push(`${order.order_number}: ${found.what.join(", ")}`)
   })
+  if (missed && shopifyId && tries > 1) return refreshOrders(ctx, creds, options, tries - 1)
   return changed.sort()
 }
