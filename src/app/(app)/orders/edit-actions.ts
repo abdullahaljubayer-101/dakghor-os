@@ -21,6 +21,7 @@ import {
 } from "@/lib/integrations/shopify-orders"
 import {
   bookingDetails,
+  keepBooked,
   courierCodAmount,
   DELIVERY_OPTIONS,
   deliveryOption,
@@ -83,10 +84,6 @@ async function loadOrder(ctx: SessionContext, id: string): Promise<OrderRow | nu
 
 const LOCKED = "This order is finished or already paid by COD, so it can't be changed any more."
 const chargeOf = (delivery: string) => DELIVERY_OPTIONS.find((o) => o.title === delivery)!.charge
-/** Remembers what Steadfast was told, the first time a booked order changes. */
-const booked = (order: OrderRow) =>
-  order.order_status === "processing" && !order.booked ? { booked: bookingDetails(order) as unknown as Json } : {}
-
 /** Products can only be sold when they are in stock, going by Shopify's numbers right now. */
 async function checkStock(ctx: SessionContext, creds: ShopifyCredentials, wanted: { productId?: string; variantId?: number; more: number }[]) {
   const asked = wanted.filter((w) => w.more > 0)
@@ -168,7 +165,7 @@ async function saveEdit(ctx: SessionContext, creds: ShopifyCredentials, order: O
       payment_status: paidUp ? "paid_bkash" : total === 0 ? order.payment_status : "unpaid",
       bkash_paid: Math.min(paid, total),
       ...(sendBack ? { refund_due: Number(order.refund_due) + sendBack } : {}), // stays on the Dashboard until it was sent
-      ...booked(order),
+      ...keepBooked(order),
     })
     .eq("id", order.id)
   if (error) throw error
@@ -290,7 +287,7 @@ export async function updateCustomerAction(id: string, input: CustomerInput): Pr
         address: customer.address,
         city: customer.city,
         customer_note: customer.note,
-        ...booked(order),
+        ...keepBooked(order),
       })
       .eq("id", id)
     if (error) throw error
@@ -325,7 +322,7 @@ async function takePayment(ctx: SessionContext, creds: ShopifyCredentials, token
   const paid = Math.round((Number(order.bkash_paid) + amount) * 100) / 100
   const { error } = await ctx.supabase
     .from("orders")
-    .update({ bkash_paid: paid, ...(paid >= Number(order.total_amount) ? { payment_status: "paid_bkash" as const } : {}), ...booked(order) })
+    .update({ bkash_paid: paid, ...(paid >= Number(order.total_amount) ? { payment_status: "paid_bkash" as const } : {}), ...keepBooked(order) })
     .eq("id", order.id)
   if (error) throw error
 }

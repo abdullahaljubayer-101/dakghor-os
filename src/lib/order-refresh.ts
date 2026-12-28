@@ -7,7 +7,7 @@ import { eachLimit } from "@/lib/each-limit"
 import { fetchOrders, type FetchedOrder } from "@/lib/integrations/shopify"
 import { importShopifyOrder } from "@/lib/order-import"
 import { itemChanges, recordOrderEdit } from "@/lib/stock"
-import { bookingDetails, formatTaka, isPaid, LIVE_SOURCES, normalizeBdPhone, orderItems, paymentLabel, type OrderItem } from "@/lib/orders"
+import { formatTaka, isPaid, keepBooked, LIVE_SOURCES, normalizeBdPhone, orderItems, paymentLabel, type OrderItem } from "@/lib/orders"
 
 type OrderUpdate = Database["public"]["Tables"]["orders"]["Update"]
 
@@ -75,7 +75,7 @@ function changesFrom(order: OrderRow, shop: FetchedOrder): { update: OrderUpdate
 
   if (!Object.keys(update).length) return null
   // Steadfast was told the old details, so the order says what to change there.
-  if (what.length && order.order_status === "processing" && !order.booked) update.booked = bookingDetails(order) as unknown as Json
+  if (what.length) Object.assign(update, keepBooked(order))
   return { update, what }
 }
 

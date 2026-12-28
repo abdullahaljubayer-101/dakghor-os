@@ -1,4 +1,4 @@
-import type { OrderRow, OrderStatus, PaymentStatus } from "@/lib/database.types"
+import type { Json, OrderRow, OrderStatus, PaymentStatus } from "@/lib/database.types"
 
 export const PAYMENT_STATUSES: { value: PaymentStatus; label: string }[] = [
   { value: "unpaid", label: "Unpaid" },
@@ -105,13 +105,32 @@ export interface Booked {
   phone: string
   address: string
   cod: number
+  /** The products, as written in the note for the rider. Missing on parcels booked before this was saved. */
+  note?: string
 }
 
 export const fullAddress = (o: Pick<OrderRow, "address" | "city">) => [o.address, o.city].filter((s) => s.trim()).join(", ")
 
-export function bookingDetails(order: CourierCodFields & Pick<OrderRow, "customer_name" | "phone" | "address" | "city">): Booked {
-  return { name: order.customer_name, phone: order.phone, address: fullAddress(order), cod: courierCodAmount(order) }
+export function bookingDetails(
+  order: CourierCodFields & Pick<OrderRow, "customer_name" | "phone" | "address" | "city" | "items">,
+): Booked {
+  return {
+    name: order.customer_name,
+    phone: order.phone,
+    address: fullAddress(order),
+    cod: courierCodAmount(order),
+    note: itemsNote(orderItems(order)).slice(0, 480),
+  }
 }
+
+/** Remembers what Steadfast was told, right before a booked order changes for the first time. */
+export function keepBooked(order: OrderRow): { booked?: Json } {
+  const known = order.booked as unknown as Booked | null
+  if (order.order_status !== "processing" || known?.note !== undefined) return {}
+  return { booked: { ...bookingDetails(order), ...known } as unknown as Json }
+}
+
+const oneLine = (note = "") => note.replaceAll("\n", ", ")
 
 /** What changed since the parcel was booked, so it has to be changed in Steadfast by hand too. */
 export function steadfastChanges(order: OrderRow): { label: string; from: string; to: string }[] {
@@ -123,6 +142,7 @@ export function steadfastChanges(order: OrderRow): { label: string; from: string
     { label: "Name", from: was.name, to: now.name },
     { label: "Phone", from: was.phone, to: now.phone },
     { label: "Address", from: was.address, to: now.address },
+    { label: "Note", from: oneLine(was.note ?? now.note), to: oneLine(now.note) },
   ].filter((c) => c.from !== c.to)
 }
 

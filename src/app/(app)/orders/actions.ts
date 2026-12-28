@@ -25,6 +25,7 @@ import {
 } from "@/lib/integrations/steadfast"
 import {
   bookingDetails,
+  keepBooked,
   courierCodAmount,
   deliveryKept,
   formatTaka,
@@ -32,10 +33,8 @@ import {
   isOrderStatus,
   isPaid,
   isPaymentStatus,
-  itemsNote,
   LIVE_SOURCES,
   normalizeBdPhone,
-  orderItems,
   paymentLabel,
 } from "@/lib/orders"
 
@@ -162,7 +161,7 @@ export async function sendToSteadfastAction(orderIds: string[]): Promise<ActionR
         recipient_address: address.slice(0, 490),
         cod_amount: courierCodAmount(order),
         recipient_email: order.email || undefined,
-        note: itemsNote(orderItems(order)).slice(0, 480) || undefined,
+        note: bookingDetails(order).note || undefined,
       },
     })
   }
@@ -355,7 +354,7 @@ export async function updateStatusesAction(input: {
           // Not paid by bKash after all: takes that money out of the cash book again.
           if (o.payment_status === "paid_bkash") change.bkash_paid = 0
           // The COD changes with it, which Steadfast has to be told by hand.
-          if (o.order_status === "processing" && !o.booked) change.booked = bookingDetails(o) as unknown as Json
+          Object.assign(change, keepBooked(o))
         }
       }
     } catch (e) {
