@@ -23,11 +23,13 @@ function changesFrom(order: OrderRow, shop: FetchedOrder): { update: OrderUpdate
   const wasPaid = Number(order.bkash_paid)
   let total = Number(order.total_amount)
 
+  // Shopify splits a discount over the products, which can leave its total a paisa off the one saved here.
+  const samePrice = Math.abs(shop.total - total) <= 0.1
   const edited =
     shop.items.length > 0 &&
-    (contents(shop.items) !== contents(orderItems(order)) || shop.total !== total || shop.deliveryCharge !== Number(order.delivery_charge))
+    (contents(shop.items) !== contents(orderItems(order)) || !samePrice || shop.deliveryCharge !== Number(order.delivery_charge))
   if (edited) {
-    total = shop.total
+    if (!samePrice) total = shop.total
     const gross = shop.items.reduce((t, i) => t + i.quantity * i.unitPrice, 0)
     const subtotal = total - shop.deliveryCharge + Number(order.discount)
     const freeDelivery = shop.deliveryCharge === 0 ? (shop.usualDelivery ?? 0) : 0
@@ -117,7 +119,7 @@ export async function refreshOrders(
       await importShopifyOrder(ctx, creds, shop.shopifyOrderId)
       return void changed.push(`${order.order_number}: cancelled in Shopify`)
     }
-    if (paidOnly && (shop.total !== Number(order.total_amount) || !isPaid(shop.paymentStatus))) return
+    if (paidOnly && (Math.abs(shop.total - Number(order.total_amount)) > 0.1 || !isPaid(shop.paymentStatus))) return
     const found = changesFrom(order, shop)
     if (!found) return
     const { data, error: saveError } = await ctx.supabase
