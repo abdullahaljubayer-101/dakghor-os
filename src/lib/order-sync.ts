@@ -82,7 +82,7 @@ export async function pushToShopify(
     }
     return result
   } else {
-    await setFulfillmentStage(creds, await token(), order.shopify_order_id, status)
+    await setFulfillmentStage(creds, await token(), order.shopify_order_id, status, order.order_status === "complete")
   }
 }
 

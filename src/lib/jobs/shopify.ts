@@ -4,7 +4,7 @@ import { syncCustomers } from "@/lib/customers"
 import { getShopifyCredentials, type ShopifyCredentials } from "@/lib/dal"
 import { ensureWebhooks } from "@/lib/integrations/shopify"
 import { importNewOrders } from "@/lib/order-import"
-import { refreshOrders } from "@/lib/order-refresh"
+import { refreshFinishedOrders, refreshOrders } from "@/lib/order-refresh"
 import { linkOrderItems, syncProducts } from "@/lib/stock"
 
 import { jobContext, recordRun } from "./context"
@@ -23,7 +23,7 @@ export async function runShopifyCheck(): Promise<{ ok: boolean; message: string 
   try {
     const { added, error } = await importNewOrders(ctx, creds)
     if (error) throw error
-    const updated = await refreshOrders(ctx, creds)
+    const updated = [...(await refreshOrders(ctx, creds)), ...(await refreshFinishedOrders(ctx, creds))]
     const { products, changed } = await syncProducts(ctx, creds)
     await linkOrderItems(ctx, creds)
     const { customers } = await syncCustomers(ctx, creds)

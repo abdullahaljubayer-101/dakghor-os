@@ -249,6 +249,28 @@ export async function refundSentAction(id: string): Promise<ActionResult> {
   return { ok: true, message: `${data.order_number}: noted, the money was sent back.` }
 }
 
+/**
+ * You deleted the order in Shopify, but it has money or a parcel here. Deleting it here too keeps what is written in
+ * the cash book; keeping it cuts the link with Shopify, so it stays as it is.
+ */
+export async function deletedOrderAction(id: string, choice: "delete" | "keep"): Promise<ActionResult> {
+  if (!z.uuid().safeParse(id).success || !["delete", "keep"].includes(choice)) return fail("Order not found.")
+  const ctx = await requireBusiness()
+  const orders = ctx.supabase.from("orders")
+  const { data, error } = await (choice === "delete"
+    ? orders.delete()
+    : orders.update({ shopify_order_id: null, deleted_in_shopify_at: null })
+  )
+    .eq("business_id", ctx.business.id)
+    .eq("id", id)
+    .not("deleted_in_shopify_at", "is", null)
+    .select("order_number")
+    .maybeSingle()
+  if (error || !data) return fail(error ? errorMessage(error) : "Order not found.")
+  refresh()
+  return { ok: true, message: choice === "delete" ? `${data.order_number} was deleted.` : `${data.order_number} stays in DakghorOS.` }
+}
+
 // ---------- Update statuses (bulk or one order) ----------
 
 const updateSchema = z.object({

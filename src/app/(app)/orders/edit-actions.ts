@@ -278,7 +278,6 @@ export async function updateCustomerAction(id: string, input: CustomerInput): Pr
   try {
     const order = await loadOrder(ctx, id)
     if (!order || order.shopify_order_id === null) return fail("Order not found.")
-    if (!["pending", "hold", "processing"].includes(order.order_status)) return fail(LOCKED)
     const creds = await getShopifyCredentials(ctx)
     if (!creds) return fail(NOT_CONNECTED)
     const token = await getAccessToken(creds)

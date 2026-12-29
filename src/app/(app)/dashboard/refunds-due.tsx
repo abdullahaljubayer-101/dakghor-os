@@ -20,7 +20,7 @@ export function RefundsDue({ orders }: { orders: Due[] }) {
     <Card>
       <CardHeader>
         <CardTitle>Send back by bKash</CardTitle>
-        <CardDescription>These customers paid, and then their order was cancelled or became cheaper.</CardDescription>
+        <CardDescription>These customers paid, and then their order was cancelled, refunded or became cheaper.</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3">
         {orders.map((o) => (

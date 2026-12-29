@@ -4,15 +4,16 @@ import { trySaveProductCosts } from "@/lib/costs"
 import type { BusinessContext, ShopifyCredentials } from "@/lib/dal"
 import type { Database, Json, OrderRow } from "@/lib/database.types"
 import { eachLimit } from "@/lib/each-limit"
-import { fetchOrders, type FetchedOrder } from "@/lib/integrations/shopify"
-import { importShopifyOrder } from "@/lib/order-import"
+import { allOrderIds, changedOrderIds, fetchOrders, wasRestocked, type FetchedOrder } from "@/lib/integrations/shopify"
 import { itemChanges, recordOrderEdit } from "@/lib/stock"
-import { formatTaka, isPaid, keepBooked, LIVE_SOURCES, normalizeBdPhone, orderItems, paymentLabel, type OrderItem } from "@/lib/orders"
+import { formatTaka, isPaid, keepBooked, LIVE_SOURCES, normalizeBdPhone, orderItems, orderLabel, paymentLabel, type OrderItem } from "@/lib/orders"
 
 type OrderUpdate = Database["public"]["Tables"]["orders"]["Update"]
 
 const OPEN = ["pending", "hold", "processing"] as const
 const isOpen = (o: OrderRow) => (OPEN as readonly string[]).includes(o.order_status)
+/** The courier has it (or was asked to come), so from then on Steadfast decides what happens to the order. */
+const isBooked = (o: OrderRow) => Boolean(o.sent_to_steadfast_at || o.steadfast_consignment_id)
 const round = (n: number) => Math.round(n * 100) / 100
 const contents = (items: OrderItem[]) => items.map((i) => `${i.variantId ?? i.name}x${i.quantity}`).sort().join()
 
@@ -22,10 +23,16 @@ function changesFrom(order: OrderRow, shop: FetchedOrder): { update: OrderUpdate
   const what: string[] = []
   const wasPaid = Number(order.bkash_paid)
   let total = Number(order.total_amount)
+  const cancelled = order.order_status === "cancelled"
+  const delivered = order.order_status === "complete"
+  const refunded = shop.paymentStatus === "refunded" || shop.paymentStatus === "partially_refunded"
 
   // Shopify splits a discount over the products, which can leave its total a paisa off the one saved here.
   const samePrice = Math.abs(shop.total - total) <= 0.1
+  // What came back after the delivery is a refund (below); the order itself stays what was sold.
+  const canBeEdited = !cancelled && (!delivered || (!refunded && shop.total > total + 0.1))
   const edited =
+    canBeEdited &&
     shop.items.length > 0 &&
     (contents(shop.items) !== contents(orderItems(order)) || !samePrice || shop.deliveryCharge !== Number(order.delivery_charge))
   if (edited) {
@@ -53,17 +60,39 @@ function changesFrom(order: OrderRow, shop: FetchedOrder): { update: OrderUpdate
     }
   }
 
-  if (isPaid(shop.paymentStatus) && order.payment_status === "unpaid" && !order.shopify_paid_seen) {
-    update.payment_status = shop.paymentStatus
+  if (!cancelled && isPaid(shop.paymentStatus) && order.payment_status === "unpaid" && !order.shopify_paid_seen) {
+    // Part came in by bKash before, and the rider brought the rest.
+    update.payment_status = delivered && wasPaid > 0 ? "paid_cod" : shop.paymentStatus
     update.shopify_paid_seen = true
-    what.push(paymentLabel(shop.paymentStatus))
-  } else if (shop.bkashPaid > 0 && wasPaid === 0 && order.payment_status === "unpaid") {
+    what.push(paymentLabel(update.payment_status))
+  } else if (!cancelled && shop.bkashPaid > 0 && wasPaid === 0 && order.payment_status === "unpaid") {
     update.bkash_paid = Math.min(shop.bkashPaid, total)
     what.push(`${formatTaka(shop.bkashPaid)} paid by bKash`)
   }
 
   // Not paid in Shopify any more (it became more expensive), so a later payment counts again.
-  if (order.shopify_paid_seen && !isPaid(shop.paymentStatus)) update.shopify_paid_seen = false
+  if (isOpen(order) && order.shopify_paid_seen && !isPaid(shop.paymentStatus)) update.shopify_paid_seen = false
+
+  if (delivered && refunded) {
+    // Money sent back because the order became cheaper before it was delivered is already out of its total.
+    const back = round(Math.min(total, shop.received) - shop.netPaid)
+    if (back > Number(order.refunded) + 0.1) {
+      const more = round(back - Number(order.refunded))
+      update.refunded = back
+      update.refund_due = round(Number(order.refund_due) + more)
+      what.push(`refunded, send ${formatTaka(more)} back by bKash`)
+    }
+    if (back > 0.1 && isPaid(order.payment_status)) update.payment_status = shop.paymentStatus
+  } else if (cancelled && refunded && isPaid(order.payment_status) && wasPaid > 0) {
+    // Cancelled first, refunded later.
+    Object.assign(update, { payment_status: "refunded", bkash_kept: 0, refund_due: wasPaid } satisfies OrderUpdate)
+    what.push(`refunded, send ${formatTaka(wasPaid)} back by bKash`)
+  }
+
+  if (!cancelled && !isBooked(order) && shop.orderStatus && shop.orderStatus !== order.order_status) {
+    update.order_status = shop.orderStatus
+    what.push(`now ${orderLabel(shop.orderStatus)}`)
+  }
 
   const contact = {
     customer_name: shop.customerName,
@@ -73,7 +102,11 @@ function changesFrom(order: OrderRow, shop: FetchedOrder): { update: OrderUpdate
   }
   const moved = (Object.keys(contact) as (keyof typeof contact)[]).filter((k) => contact[k] && contact[k] !== order[k])
   for (const k of moved) update[k] = contact[k]
-  if (moved.length) what.push("customer details changed")
+  // Unlike the address, these two can be emptied.
+  if ((shop.email ?? "") !== (order.email?.trim() ?? "")) update.email = shop.email
+  if ((shop.customerNote ?? "") !== (order.customer_note?.trim() ?? "")) update.customer_note = shop.customerNote
+  if (moved.length || "email" in update) what.push("customer details changed")
+  if ("customer_note" in update) what.push("note changed")
 
   if (shop.customerId !== order.shopify_customer_id) update.shopify_customer_id = shop.customerId
 
@@ -83,29 +116,113 @@ function changesFrom(order: OrderRow, shop: FetchedOrder): { update: OrderUpdate
   return { update, what }
 }
 
+/** What an order that was cancelled in Shopify becomes here, or null when that isn't decided yet. */
+async function cancelledFrom(creds: ShopifyCredentials, order: OrderRow, shop: FetchedOrder): Promise<OrderUpdate | null> {
+  const wasPaid = Number(order.bkash_paid)
+  const payment = shop.paymentStatus === "unpaid" ? "voided" : shop.paymentStatus
+  const refunded = payment === "refunded" || payment === "partially_refunded"
+  if (order.order_status === "complete") {
+    // Delivered, and taken back after that.
+    const back = refunded ? round(Math.min(Number(order.total_amount), shop.received) - shop.netPaid) : 0
+    const more = Math.max(0, round(back - Number(order.refunded)))
+    return {
+      order_status: "cancelled",
+      payment_status: payment,
+      refunded: Number(order.refunded) + more,
+      refund_due: round(Number(order.refund_due) + more),
+      bkash_kept: refunded ? 0 : wasPaid,
+      return_state: isBooked(order) && !(await wasRestocked(creds, shop.shopifyOrderId)) ? "waiting" : null,
+    }
+  }
+  if (isBooked(order)) return null // the parcel is on its way: Sync Order Status decides
+  // Whether its products went back into stock was chosen in Shopify, and comes in with the stock change itself.
+  return {
+    order_status: "cancelled",
+    payment_status: payment,
+    ...(refunded && wasPaid > 0 ? { refund_due: Math.max(0, round(wasPaid - shop.netPaid)) } : {}),
+  }
+}
+
 /**
- * Takes over what was changed in Shopify itself on orders that aren't finished: paid by bKash, products, price,
- * customer, cancelled. Returns one line per order that changed. `paidOnly` is for the live message about a payment,
- * which also arrives while DakghorOS is still saving a change of its own.
- * `shopifyId` is for live messages: when the order is being changed here at the same moment, it looks again.
+ * Shopify doesn't have the order any more. It goes here too, unless there is money or a parcel in it: then the
+ * Dashboard asks what to do.
+ */
+async function removeDeleted(ctx: BusinessContext, order: OrderRow): Promise<string | null> {
+  if (order.deleted_in_shopify_at) return null
+  const count = async (table: "finance_entries" | "steadfast_payout_items") => {
+    const { count, error } = await ctx.supabase.from(table).select("id", { count: "exact", head: true }).eq("order_id", order.id)
+    if (error) throw error
+    return count ?? 0
+  }
+  const matters =
+    isBooked(order) ||
+    order.order_status === "complete" ||
+    Number(order.bkash_paid) > 0 ||
+    Number(order.refund_due) > 0 ||
+    (await count("finance_entries")) > 0 ||
+    (await count("steadfast_payout_items")) > 0
+  const { error } = matters
+    ? await ctx.supabase.from("orders").update({ deleted_in_shopify_at: new Date().toISOString() }).eq("id", order.id)
+    : await ctx.supabase.from("orders").delete().eq("id", order.id)
+  if (error) throw error
+  return `${order.order_number}: deleted in Shopify${matters ? ", see the Dashboard" : ""}`
+}
+
+/** More orders missing at once than anybody deletes by hand: something is wrong with the connection, so touch nothing. */
+const MAX_MISSING = 5
+
+/** Orders changed in Shopify in the last days, finished ones too, and orders deleted there. For the nightly check. */
+export async function refreshFinishedOrders(ctx: BusinessContext, creds: ShopifyCredentials): Promise<string[]> {
+  const known: number[] = []
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await ctx.supabase
+      .from("orders")
+      .select("shopify_order_id")
+      .eq("business_id", ctx.business.id)
+      .in("source", LIVE_SOURCES)
+      .not("shopify_order_id", "is", null)
+      .is("deleted_in_shopify_at", null)
+      .order("id")
+      .range(from, from + 999)
+    if (error) throw error
+    known.push(...data.map((o) => o.shopify_order_id!))
+    if (data.length < 1000) break
+  }
+  const inShopify = await allOrderIds(creds, known.length)
+  const there = inShopify && new Set(inShopify)
+  const missing = there ? known.filter((id) => !there.has(id)) : []
+  if (missing.length > MAX_MISSING) throw new Error(`Shopify doesn't show ${missing.length} orders DakghorOS has. Nothing was removed.`)
+
+  const mine = new Set(known)
+  const recent = (await changedOrderIds(creds, new Date(Date.now() - 3 * 24 * 60 * 60 * 1000))).filter((id) => mine.has(id))
+  const ids = [...new Set([...recent, ...missing])]
+  const changed: string[] = []
+  for (let i = 0; i < ids.length; i += 100) changed.push(...(await refreshOrders(ctx, creds, { shopifyIds: ids.slice(i, i + 100) })))
+  return changed
+}
+
+/**
+ * Takes over what was changed in Shopify itself: status, payment, products, price, customer, note, cancelled, refunded,
+ * deleted. Looks at orders that aren't finished, or at `shopifyIds` whatever their status. Returns one line per order
+ * that changed. `paidOnly` is for the live message about a payment, which also arrives while DakghorOS is still saving
+ * a change of its own. When one of `shopifyIds` is being changed here at the same moment, it looks again.
  */
 export async function refreshOrders(
   ctx: BusinessContext,
   creds: ShopifyCredentials,
-  options: { ids?: string[]; shopifyId?: number; paidOnly?: boolean } = {},
+  options: { ids?: string[]; shopifyIds?: number[]; paidOnly?: boolean } = {},
   tries = 3,
 ): Promise<string[]> {
-  const { ids, shopifyId, paidOnly = false } = options
+  const { ids, shopifyIds, paidOnly = false } = options
   let query = ctx.supabase
     .from("orders")
     .select("*")
     .eq("business_id", ctx.business.id)
     .in("source", LIVE_SOURCES)
-    .in("order_status", [...OPEN])
     .not("shopify_order_id", "is", null)
     .or(`changing_until.is.null,changing_until.lt.${new Date().toISOString()}`)
   if (ids) query = query.in("id", ids)
-  if (shopifyId) query = query.eq("shopify_order_id", shopifyId)
+  query = shopifyIds ? query.in("shopify_order_id", shopifyIds) : query.in("order_status", [...OPEN])
   const { data: orders, error } = await query.order("shopify_created_at", { ascending: false }).limit(1000)
   if (error) throw error
   if (!orders.length) return []
@@ -113,16 +230,23 @@ export async function refreshOrders(
   const inShopify = await fetchOrders(creds, orders.map((o) => o.shopify_order_id!))
   const changed: string[] = []
   let missed = false
-  await eachLimit(orders.filter(isOpen), 6, async (order) => {
+  const gone = orders.filter((o) => !inShopify.has(o.shopify_order_id!))
+  if (gone.length > MAX_MISSING) throw new Error(`Shopify doesn't show ${gone.length} orders DakghorOS has. Nothing was changed.`)
+  await eachLimit(orders, 6, async (order) => {
     const shop = inShopify.get(order.shopify_order_id!)
-    if (!shop) return
-    if (shop.cancelled) {
-      if (paidOnly || order.order_status === "processing") return // Sync Order Status decides about a booked parcel
-      await importShopifyOrder(ctx, creds, shop.shopifyOrderId)
-      return void changed.push(`${order.order_number}: cancelled in Shopify`)
+    if (!shop) {
+      const line = paidOnly ? null : await removeDeleted(ctx, order)
+      return void (line && changed.push(line))
     }
-    if (paidOnly && (Math.abs(shop.total - Number(order.total_amount)) > 0.1 || !isPaid(shop.paymentStatus))) return
-    const found = changesFrom(order, shop)
+    if (paidOnly) {
+      if (shop.cancelled || order.order_status === "cancelled" || !isPaid(shop.paymentStatus)) return
+      if (Math.abs(shop.total - Number(order.total_amount)) > 0.1) return
+    }
+    let found: ReturnType<typeof changesFrom>
+    if (shop.cancelled && order.order_status !== "cancelled") {
+      const update = await cancelledFrom(creds, order, shop)
+      found = update && { update, what: ["cancelled in Shopify"] }
+    } else found = changesFrom(order, shop)
     if (!found) return
     const { data, error: saveError } = await ctx.supabase
       .from("orders")
@@ -141,9 +265,16 @@ export async function refreshOrders(
         console.error("[order edit stock]", e)
       }
     }
+    if (found.update.refunded && found.update.order_status !== "cancelled") {
+      // Products that came back aren't a cost of this order any more.
+      if (await wasRestocked(creds, shop.shopifyOrderId)) {
+        await ctx.supabase.from("orders").update({ product_cost: null }).eq("id", order.id)
+        await trySaveProductCosts(ctx, creds, order.shopify_order_id!)
+      }
+    }
     if (found.update.product_cost === null) await trySaveProductCosts(ctx, creds, order.shopify_order_id!)
     if (found.what.length) changed.push(`${order.order_number}: ${found.what.join(", ")}`)
   })
-  if (missed && shopifyId && tries > 1) return refreshOrders(ctx, creds, options, tries - 1)
+  if (missed && shopifyIds && tries > 1) return refreshOrders(ctx, creds, options, tries - 1)
   return changed.sort()
 }

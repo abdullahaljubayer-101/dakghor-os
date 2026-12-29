@@ -13,6 +13,7 @@ import { requireBusiness } from "@/lib/dal"
 import { formatTaka, isOldOrder, orderEditable, orderItems, steadfastChanges, steadfastConsignmentUrl } from "@/lib/orders"
 import { cn } from "@/lib/utils"
 
+import { DeletedInShopify } from "../../dashboard/deleted-in-shopify"
 import { ReceiveReturn } from "../../inventory/returns/receive-return"
 import { CustomerOrders } from "./customer-orders"
 import { CustomerDialog } from "./customer-dialog"
@@ -87,12 +88,13 @@ async function OrderDetail({ params }: { params: PageProps<"/orders/[id]">["para
           {order.source === "sheet" && " · Old order, can only be looked at"}
         </p>
 
+        {order.deleted_in_shopify_at && <DeletedInShopify orders={[order]} />}
         {changes.length > 0 && <SteadfastNotice orderId={order.id} changes={changes} consignmentId={order.steadfast_consignment_id} />}
 
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle>Customer</CardTitle>
-            {["pending", "hold", "processing"].includes(order.order_status) && <CustomerDialog key={order.updated_at} order={order} />}
+            {!old && order.shopify_order_id !== null && <CustomerDialog key={order.updated_at} order={order} />}
           </CardHeader>
           <CardContent className="grid gap-3 text-sm sm:grid-cols-2">
             <Info label="Full name" value={order.customer_name} />

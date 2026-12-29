@@ -31,7 +31,7 @@ async function addOrders(ctx: BusinessContext, orders: FetchedOrder[]): Promise<
     payment_status: o.paymentStatus,
     bkash_paid: o.bkashPaid,
     source: o.source,
-    order_status: (o.cancelled ? "cancelled" : o.fulfilled ? "complete" : "pending") as OrderStatus,
+    order_status: (o.cancelled ? "cancelled" : (o.orderStatus ?? "pending")) as OrderStatus,
   }))
   const { data, error } = await ctx.supabase
     .from("orders")
@@ -71,9 +71,8 @@ export async function importNewOrders(
 }
 
 /**
- * Shopify told us an order was placed or cancelled: adds it, or marks it Cancelled if it isn't booked with
- * the courier yet. A booked parcel is already on its way, so Sync Order Status decides that one.
- * Reads the order from Shopify instead of trusting the message, so repeated or late messages do no harm.
+ * Shopify told us an order was placed: adds it, unless it's here already. Reads the order from Shopify instead of
+ * trusting the message, so repeated or late messages do no harm.
  */
 export async function importShopifyOrder(
   ctx: BusinessContext,
@@ -83,22 +82,7 @@ export async function importShopifyOrder(
   const order = await fetchOrder(creds, shopifyOrderId)
   if (!order) return
   const added = await addOrders(ctx, [order])
-  if (added.length) {
-    if (!order.cancelled) await recordOrderStock(ctx, creds, [added[0].id], "sale")
-    await trySaveProductCosts(ctx, creds, shopifyOrderId)
-  }
-  if (added.length || !order.cancelled) return
-  // Whether its products went back into stock was chosen in Shopify, and comes in with the stock change itself.
-  const { error } = await ctx.supabase
-    .from("orders")
-    .update({
-      order_status: "cancelled",
-      payment_status: order.paymentStatus === "unpaid" ? "voided" : order.paymentStatus,
-    })
-    .eq("business_id", ctx.business.id)
-    .eq("shopify_order_id", shopifyOrderId)
-    .in("order_status", ["pending", "hold"])
-    .is("sent_to_steadfast_at", null)
-    .is("steadfast_consignment_id", null)
-  if (error) throw error
+  if (!added.length) return
+  if (!order.cancelled) await recordOrderStock(ctx, creds, [added[0].id], "sale")
+  await trySaveProductCosts(ctx, creds, shopifyOrderId)
 }

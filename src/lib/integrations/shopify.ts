@@ -116,6 +116,7 @@ const ORDER_FIELDS = /* GraphQL */ `
     customer { legacyResourceId }
     tags
     totalReceivedSet { shopMoney { amount } }
+    netPaymentSet { shopMoney { amount } }
     currentTotalPriceSet { shopMoney { amount } }
     totalPriceSet { shopMoney { amount } }
     totalDiscountsSet { shopMoney { amount } }
@@ -172,6 +173,7 @@ interface ShopifyOrderNode {
   customer: { legacyResourceId: string } | null
   tags: string[]
   totalReceivedSet: { shopMoney: { amount: string } }
+  netPaymentSet: { shopMoney: { amount: string } }
   currentTotalPriceSet: { shopMoney: { amount: string } }
   totalPriceSet: { shopMoney: { amount: string } }
   totalDiscountsSet: { shopMoney: { amount: string } } | null
@@ -205,8 +207,12 @@ export interface FetchedOrder {
   orderNumber: string
   createdAt: string
   cancelled: boolean
-  /** Shopify shows the order as Fulfilled. */
-  fulfilled: boolean
+  /** What Shopify's Unfulfilled / On hold / In progress / Fulfilled is called here; null for anything in between. */
+  orderStatus: "pending" | "hold" | "processing" | "complete" | null
+  /** All the money that came in, before anything was sent back. */
+  received: number
+  /** What is left of it after refunds. */
+  netPaid: number
   paymentStatus: PaymentStatus
   /** Part of the total that came in by bKash while the rest is still unpaid. */
   bkashPaid: number
@@ -252,6 +258,13 @@ export function refundStatus(financial: string | null): PaymentStatus | null {
 
 const deliveryCharge = (n: ShopifyOrderNode) => Number(n.shippingLine?.discountedPriceSet.shopMoney.amount ?? 0)
 
+const STAGES: Record<string, FetchedOrder["orderStatus"]> = {
+  UNFULFILLED: "pending",
+  ON_HOLD: "hold",
+  IN_PROGRESS: "processing",
+  FULFILLED: "complete",
+}
+
 function toFetchedOrder(n: ShopifyOrderNode): FetchedOrder {
   const ship = n.shippingAddress
   const cancelled = Boolean(n.cancelledAt)
@@ -262,7 +275,9 @@ function toFetchedOrder(n: ShopifyOrderNode): FetchedOrder {
     orderNumber: n.name.replace(/^#/, ""),
     createdAt: n.createdAt,
     cancelled,
-    fulfilled: n.displayFulfillmentStatus === "FULFILLED",
+    orderStatus: STAGES[n.displayFulfillmentStatus] ?? null,
+    received: Number(n.totalReceivedSet.shopMoney.amount),
+    netPaid: Number(n.netPaymentSet.shopMoney.amount),
     paymentStatus: paymentStatusFromShopify(n),
     bkashPaid:
       n.displayFinancialStatus === "PARTIALLY_PAID" && n.paymentGatewayNames.some((g) => /bkash/i.test(g))
@@ -280,7 +295,7 @@ function toFetchedOrder(n: ShopifyOrderNode): FetchedOrder {
     deliveryCharge: deliveryCharge(n),
     usualDelivery: Number(n.shippingLine?.originalPriceSet.shopMoney.amount ?? 0) || null,
     shopifyDiscount: Number(n.totalDiscountsSet?.shopMoney.amount ?? 0),
-    customerNote: n.note,
+    customerNote: n.note?.trim() || null,
     email: n.email?.trim() || null,
     total: Number((cancelled ? n.totalPriceSet : n.currentTotalPriceSet).shopMoney.amount),
     items: n.lineItems.nodes
@@ -345,6 +360,41 @@ export async function fetchOrders(creds: ShopifyCredentials, shopifyOrderIds: nu
   return found
 }
 
+async function orderIds(creds: ShopifyCredentials, query: string | null): Promise<number[]> {
+  const token = await getAccessToken(creds)
+  const ids: number[] = []
+  let after: string | null = null
+  do {
+    const data: { orders: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: { legacyResourceId: string }[] } } =
+      await graphql(
+        creds,
+        token,
+        `query OrderIds($after: String, $query: String) {
+          orders(first: 250, after: $after, query: $query) { pageInfo { hasNextPage endCursor } nodes { legacyResourceId } }
+        }`,
+        { after, query },
+      )
+    ids.push(...data.orders.nodes.map((n) => Number(n.legacyResourceId)))
+    after = data.orders.pageInfo.hasNextPage ? data.orders.pageInfo.endCursor : null
+  } while (after)
+  return ids
+}
+
+/** Orders that changed in Shopify since then, finished ones too. */
+export const changedOrderIds = (creds: ShopifyCredentials, since: Date) => orderIds(creds, `updated_at:>='${since.toISOString()}'`)
+
+/** Every order Shopify has, or null when it has as many as expected, so none can be missing. */
+export async function allOrderIds(creds: ShopifyCredentials, expected: number): Promise<number[] | null> {
+  const token = await getAccessToken(creds)
+  const data = await graphql<{ ordersCount: { count: number } }>(creds, token, `query Count { ordersCount(limit: null) { count } }`, {})
+  return data.ordersCount.count >= expected ? null : orderIds(creds, null)
+}
+
+/** Whether products of a refunded or cancelled order went back into stock in Shopify. */
+export async function wasRestocked(creds: ShopifyCredentials, shopifyOrderId: number): Promise<boolean> {
+  return restocked(await orderState(creds, await getAccessToken(creds), shopifyOrderId))
+}
+
 // ---------- Webhooks ----------
 
 /**
@@ -356,6 +406,7 @@ const WEBHOOK_TOPICS: { topic: string; fields: string[] }[] = [
   { topic: "ORDERS_UPDATED", fields: ["id", "updated_at"] },
   { topic: "ORDERS_CANCELLED", fields: ["id", "updated_at"] },
   { topic: "ORDERS_PAID", fields: ["id", "updated_at"] },
+  { topic: "ORDERS_DELETE", fields: ["id"] },
   { topic: "PRODUCTS_CREATE", fields: ["id", "updated_at"] },
   { topic: "PRODUCTS_UPDATE", fields: ["id", "updated_at"] },
   { topic: "PRODUCTS_DELETE", fields: ["id"] },
@@ -500,13 +551,10 @@ export async function markFulfilledAndDelivered(
   const state = await orderState(creds, token, shopifyOrderId)
   if (state.cancelledAt) throw new ShopifyError("the order is cancelled in Shopify, so it can't be fulfilled.")
 
-  await releaseOurHolds(creds, token, state)
+  await releaseHolds(creds, token, state)
   const after = state.fulfillmentOrders.nodes.some((f) => f.status === "ON_HOLD")
     ? await orderState(creds, token, shopifyOrderId)
     : state
-  if (after.fulfillmentOrders.nodes.some((f) => f.status === "ON_HOLD")) {
-    throw new ShopifyError("the order is on hold in Shopify (not by DakghorOS). Release that hold, then try again.")
-  }
   const open = after.fulfillmentOrders.nodes.filter((f) => f.status === "OPEN" || f.status === "IN_PROGRESS")
 
   const fulfillmentIds = state.fulfillments.filter((f) => f.status === "SUCCESS" && f.displayStatus !== "DELIVERED").map((f) => f.id)
@@ -567,9 +615,11 @@ export interface CancelResult {
   restocked: "now" | "before" | "no"
 }
 
+const restocked = (state: OrderState) =>
+  state.refunds.some((r) => r.refundLineItems.nodes.some((l) => l.restockType !== "NO_RESTOCK"))
+
 function alreadyCancelled(state: OrderState): CancelResult {
-  const back = state.refunds.some((r) => r.refundLineItems.nodes.some((l) => l.restockType !== "NO_RESTOCK"))
-  return { payment: refundStatus(state.displayFinancialStatus), restocked: back ? "before" : "no", already: true }
+  return { payment: refundStatus(state.displayFinancialStatus), restocked: restocked(state) ? "before" : "no", already: true }
 }
 
 /**
@@ -648,13 +698,13 @@ async function runCancel(
 
 // ---------- Hold / in progress / paid ----------
 
-/** Holds placed by DakghorOS carry this handle, so only those are released again. */
 const HOLD_HANDLE = "dakghoros"
 
-async function releaseOurHolds(creds: ShopifyCredentials, token: string, state: OrderState) {
+/** Hold is the same thing here and in Shopify, so it doesn't matter where the order was put on hold. */
+async function releaseHolds(creds: ShopifyCredentials, token: string, state: OrderState) {
   for (const fo of state.fulfillmentOrders.nodes) {
-    const ours = fo.fulfillmentHolds.filter((h) => h.handle === HOLD_HANDLE).map((h) => h.id)
-    if (!ours.length) continue
+    const holdIds = fo.fulfillmentHolds.map((h) => h.id)
+    if (!holdIds.length) continue
     const data = await graphql<{ fulfillmentOrderReleaseHold: { userErrors: { message: string }[] } }>(
       creds,
       token,
@@ -665,7 +715,7 @@ async function releaseOurHolds(creds: ShopifyCredentials, token: string, state: 
           }
         }
       `,
-      { id: fo.id, holdIds: ours },
+      { id: fo.id, holdIds },
     )
     userErrors(data.fulfillmentOrderReleaseHold.userErrors)
   }
@@ -674,16 +724,29 @@ async function releaseOurHolds(creds: ShopifyCredentials, token: string, state: 
 /**
  * Mirrors DakghorOS's Pending / Hold / Processing on Shopify's fulfillment orders:
  * Hold -> "On hold", Processing (booked in Steadfast) -> "In progress", Pending -> back to "Unfulfilled".
- * Fulfilled, closed or cancelled orders are left alone.
+ * A fulfilled order is left alone, unless `reopen` says it isn't finished after all.
  */
 export async function setFulfillmentStage(
   creds: ShopifyCredentials,
   token: string,
   shopifyOrderId: number,
   stage: "pending" | "hold" | "processing",
+  reopen = false,
 ): Promise<void> {
-  const state = await orderState(creds, token, shopifyOrderId)
+  let state = await orderState(creds, token, shopifyOrderId)
   if (state.cancelledAt) throw new ShopifyError("the order is cancelled in Shopify.")
+  if (reopen) {
+    for (const f of state.fulfillments.filter((f) => f.status === "SUCCESS")) {
+      const data = await graphql<{ fulfillmentCancel: { userErrors: { message: string }[] } }>(
+        creds,
+        token,
+        `mutation Unfulfill($id: ID!) { fulfillmentCancel(id: $id) { userErrors { message } } }`,
+        { id: f.id },
+      )
+      userErrors(data.fulfillmentCancel.userErrors)
+    }
+    state = await orderState(creds, token, shopifyOrderId)
+  }
 
   if (stage === "hold") {
     for (const fo of state.fulfillmentOrders.nodes.filter((f) => f.status === "OPEN" || f.status === "IN_PROGRESS")) {
@@ -704,7 +767,7 @@ export async function setFulfillmentStage(
     return
   }
 
-  await releaseOurHolds(creds, token, state)
+  await releaseHolds(creds, token, state)
   const fresh = await orderState(creds, token, shopifyOrderId)
   for (const fo of fresh.fulfillmentOrders.nodes) {
     if (stage === "processing" && fo.status === "OPEN") await reportFulfillmentProgress(creds, token, fo.id)

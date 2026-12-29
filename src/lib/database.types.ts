@@ -198,6 +198,8 @@ export type Database = {
           usual_delivery: number | null
           shopify_paid_seen: boolean
           refund_due: number
+          refunded: number
+          deleted_in_shopify_at: string | null
           changing_until: string | null
           address: string
           business_id: string
@@ -243,6 +245,8 @@ export type Database = {
           usual_delivery?: number | null
           shopify_paid_seen?: boolean
           refund_due?: number
+          refunded?: number
+          deleted_in_shopify_at?: string | null
           changing_until?: string | null
           address?: string
           business_id: string
@@ -288,6 +292,8 @@ export type Database = {
           usual_delivery?: number | null
           shopify_paid_seen?: boolean
           refund_due?: number
+          refunded?: number
+          deleted_in_shopify_at?: string | null
           changing_until?: string | null
           address?: string
           business_id?: string

@@ -34,6 +34,7 @@ export function OrderAmounts({ order }: { order: OrderRow }) {
         {paid > 0 && <Row label="Paid by bKash" value={formatTaka(paid)} />}
         {kept > 0 && <Row label="Kept for the delivery" value={formatTaka(kept)} />}
         {cancelled && paid > kept && <Row label="Sent back by bKash" value={formatTaka(paid - kept)} />}
+        {Number(order.refunded) > 0 && <Row label="Refunded" value={`− ${formatTaka(Number(order.refunded))}`} />}
         <Row label="Rider collects (COD)" value={formatTaka(courierCodAmount(order))} muted />
       </dl>
       {canPay && <BkashPayment key={order.updated_at} orderId={order.id} due={due} />}
