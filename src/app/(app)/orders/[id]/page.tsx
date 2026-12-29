@@ -58,6 +58,14 @@ async function OrderDetail({ params }: { params: PageProps<"/orders/[id]">["para
     supabase.from("order_money").select("*").eq("order_id", id).maybeSingle(),
   ])
   if (!order) notFound()
+  const { data: customer } = order.shopify_customer_id
+    ? await supabase
+        .from("customers")
+        .select("id, name")
+        .eq("business_id", business.id)
+        .eq("shopify_customer_id", order.shopify_customer_id)
+        .maybeSingle()
+    : { data: null }
 
   const items = orderItems(order)
   const old = isOldOrder(order)
@@ -110,6 +118,17 @@ async function OrderDetail({ params }: { params: PageProps<"/orders/[id]">["para
               className="sm:col-span-2"
             />
             <Info label="Address" value={[order.address, order.city].filter(Boolean).join(", ")} className="sm:col-span-2" />
+            {customer && (
+              <Info
+                label="Customer account"
+                className="sm:col-span-2"
+                value={
+                  <Link href={`/customers/${customer.id}`} className="underline underline-offset-4">
+                    {customer.name || "No name"}
+                  </Link>
+                }
+              />
+            )}
             {order.customer_note && <Info label="Customer note" value={order.customer_note} className="sm:col-span-2" />}
           </CardContent>
         </Card>
@@ -140,7 +159,13 @@ async function OrderDetail({ params }: { params: PageProps<"/orders/[id]">["para
             {old ? <OldOrderAmounts order={order} /> : <OrderAmounts order={order} />}
           </CardContent>
         </Card>
-        {order.phone && <CustomerOrders orderId={order.id} phone={order.phone} />}
+        <CustomerOrders
+          title="Other orders of this customer"
+          customerId={order.shopify_customer_id}
+          phone={order.phone}
+          email={order.email}
+          exceptId={order.id}
+        />
       </div>
 
       {old ? (

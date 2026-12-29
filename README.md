@@ -4,7 +4,7 @@ I run an online shop, and every day I was copying orders from Shopify into Stead
 
 ## ✨ What it does
 
-- 🧭 A dashboard layout with a sidebar: **Dashboard** (orders to send, in delivery, money waiting for payout, last payout, this month), **Orders**, **Inventory**, **Finance** and **Settings**.
+- 🧭 A dashboard layout with a sidebar: **Dashboard** (orders to send, in delivery, money waiting for payout, last payout, this month), **Orders**, **Customers**, **Inventory**, **Finance** and **Settings**.
 - 🛍️ **Fetch Orders** pulls orders from Shopify. The first time it brings in everything, after that only new orders. New orders also come in on their own the moment they are placed, and an order cancelled in Shopify turns Cancelled here if it is not booked yet. Fulfilled orders come in as Complete, paid ones as Paid (COD) or Paid (bKash).
 - 🚚 **Send** books one order from its own row, or all the selected ones in one go, as Steadfast parcels (COD is the order total, or 0 when it's already paid). For an order with any discount, the COD Steadfast collects (and the printed sticker) is rounded up to the next multiple of 5, e.g. Tk 1,588.80 becomes Tk 1,590. DakghorOS and Shopify keep the exact total.
 - 🔄 **Sync Order Status** runs by itself every 3 hours, or when you press it. It checks Pending and Processing orders in Steadfast. Delivered ones become Complete and get fulfilled + delivered in Shopify, cancelled, partly delivered or deleted ones get cancelled in both.
@@ -15,6 +15,7 @@ I run an online shop, and every day I was copying orders from Shopify into Stead
 - 💸 Delivery charge comes in from Shopify (Inside Dhaka, Sub Area of Dhaka, Outside Dhaka or Free Delivery). You can switch the delivery option or give a discount, by amount or by typing the new total, and the new total is what Steadfast collects.
 - ✏️ **Edit an order** until it is delivered: add or remove products, change how many, fix the customer's name, phone or address. Shopify and the stock change with it. Steadfast can't be updated from outside, so if the parcel is already booked the order page shows what to change there.
 - 📞 **New order** for customers who order in chat or by phone. It is made in Shopify too, and a returning customer is found by their phone number.
+- 👥 **Customers** is the same list as in Shopify, and changes go both ways. A customer is known by their email or phone number, exactly like Shopify does it, so an order with another name or address still goes to the same customer and their name stays as it is.
 - 📱 Money sent by bKash can cover a part of the order, and the rider collects only what is left.
 - ↩️ If a customer refuses the parcel, the delivery charge is kept from the money they paid by bKash and only the rest is refunded. An order with free delivery keeps the usual charge of its area.
 - 🔄 Changes you make in DakghorOS go to Shopify too wherever Shopify allows it: delivery and discount (the customer gets Shopify's updated-order email), Hold, Processing (shown as In progress), Pending, Complete, Cancelled and marking an order Paid.

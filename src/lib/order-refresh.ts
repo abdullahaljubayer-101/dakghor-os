@@ -75,6 +75,8 @@ function changesFrom(order: OrderRow, shop: FetchedOrder): { update: OrderUpdate
   for (const k of moved) update[k] = contact[k]
   if (moved.length) what.push("customer details changed")
 
+  if (shop.customerId !== order.shopify_customer_id) update.shopify_customer_id = shop.customerId
+
   if (!Object.keys(update).length) return null
   // Steadfast was told the old details, so the order says what to change there.
   if (what.length) Object.assign(update, keepBooked(order))

@@ -1,12 +1,13 @@
 import { createHmac, timingSafeEqual } from "node:crypto"
 
+import { mergeCustomers, syncCustomer } from "@/lib/customers"
 import { getShopifyCredentials } from "@/lib/dal"
 import { jobContext } from "@/lib/jobs/context"
 import { importShopifyOrder } from "@/lib/order-import"
 import { refreshOrders } from "@/lib/order-refresh"
 import { settleLevels, syncProduct } from "@/lib/stock"
 
-/** Shopify calls this when an order, a product or stock changes. Anything Shopify didn't sign is refused. */
+/** Shopify calls this when an order, a customer, a product or stock changes. Anything Shopify didn't sign is refused. */
 export async function POST(request: Request) {
   const signature = request.headers.get("x-shopify-hmac-sha256")
   const shop = request.headers.get("x-shopify-shop-domain")
@@ -25,12 +26,18 @@ export async function POST(request: Request) {
     }
 
     const topic = request.headers.get("x-shopify-topic") ?? ""
-    const message = JSON.parse(body) as { id?: unknown; inventory_item_id?: unknown }
-    const id = Number(topic === "inventory_levels/update" ? message.inventory_item_id : message.id)
+    const message = JSON.parse(body) as Record<string, unknown>
+    if (topic === "customers/merge") {
+      const ids = ["kept", "deleted"].map((k) => Number(String(message[`admin_graphql_api_customer_${k}_id`]).split("/").pop()))
+      if (ids.every((n) => Number.isSafeInteger(n) && n > 0)) await mergeCustomers(ctx, creds, ids[0], ids[1])
+      return new Response(null, { status: 200 })
+    }
+    const id = Number(message.inventory_item_id ?? message.customer_id ?? message.id)
     if (Number.isSafeInteger(id) && id > 0) {
       if (topic === "orders/create" || topic === "orders/cancelled") await importShopifyOrder(ctx, creds, id)
       else if (topic === "orders/updated") await refreshOrders(ctx, creds, { shopifyId: id })
       else if (topic === "orders/paid") await refreshOrders(ctx, creds, { shopifyId: id, paidOnly: true })
+      else if (topic.startsWith("customers")) await syncCustomer(ctx, creds, id)
       else if (topic.startsWith("products/")) await syncProduct(ctx, creds, id)
       else if (topic === "inventory_levels/update") await settleLevels(ctx, creds, [id])
     }

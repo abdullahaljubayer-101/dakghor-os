@@ -7,6 +7,46 @@ export type Database = {
   }
   public: {
     Tables: {
+      customers: {
+        Row: {
+          id: string
+          business_id: string
+          shopify_customer_id: number
+          name: string
+          email: string | null
+          phone: string | null
+          address: string
+          city: string
+          address_phone: string | null
+          note: string | null
+          tags: string[]
+          email_marketing: string
+          sms_marketing: string
+          shopify_created_at: string
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          business_id: string
+          shopify_customer_id: number
+          name?: string
+          email?: string | null
+          phone?: string | null
+          address?: string
+          city?: string
+          address_phone?: string | null
+          note?: string | null
+          tags?: string[]
+          email_marketing?: string
+          sms_marketing?: string
+          shopify_created_at: string
+          created_at?: string
+          updated_at?: string
+        }
+        Update: Partial<Database["public"]["Tables"]["customers"]["Insert"]>
+        Relationships: []
+      }
       business_secrets: {
         Row: {
           business_id: string
@@ -179,6 +219,7 @@ export type Database = {
           shopify_discount: number
           shopify_created_at: string
           shopify_order_id: number | null
+          shopify_customer_id: number | null
           source: string
           steadfast_checked_at: string | null
           printed_at: string | null
@@ -223,6 +264,7 @@ export type Database = {
           shopify_discount?: number
           shopify_created_at: string
           shopify_order_id?: number | null
+          shopify_customer_id?: number | null
           source?: string
           steadfast_checked_at?: string | null
           printed_at?: string | null
@@ -267,6 +309,7 @@ export type Database = {
           shopify_discount?: number
           shopify_created_at?: string
           shopify_order_id?: number | null
+          shopify_customer_id?: number | null
           source?: string
           steadfast_checked_at?: string | null
           printed_at?: string | null
@@ -620,6 +663,35 @@ export type Database = {
         }
         Relationships: []
       }
+      customer_list: {
+        Row: {
+          id: string
+          business_id: string
+          shopify_customer_id: number
+          name: string
+          email: string | null
+          phone: string | null
+          address: string
+          city: string
+          address_phone: string | null
+          note: string | null
+          tags: string[]
+          email_marketing: string
+          sms_marketing: string
+          shopify_created_at: string
+          created_at: string
+          updated_at: string
+          orders: number
+          cancelled: number
+          spent: number
+          last_order_at: string | null
+        }
+        Relationships: []
+      }
+      customer_totals: {
+        Row: { business_id: string; customers: number; returning_customers: number; no_orders: number; subscribers: number }
+        Relationships: []
+      }
       product_list: {
         Row: {
           id: string
@@ -697,6 +769,7 @@ export type Database = {
       undo_stock: { Args: { batch_id: string }; Returns: undefined }
       settle_stock: { Args: { business: string; levels: Json; move_kind?: string; for_order?: string }; Returns: number }
       sync_products: { Args: { business: string; rows: Json; everything?: boolean }; Returns: number }
+      link_order_customers: { Args: { business: string; links: Json }; Returns: number }
       split_payout_charges: { Args: { payout: string }; Returns: undefined }
     }
     Enums: {
@@ -726,3 +799,4 @@ export type PurchaseItemRow = Database["public"]["Tables"]["purchase_items"]["Ro
 export type StockMoveRow = Database["public"]["Tables"]["stock_moves"]["Row"]
 export type ProductListRow = Database["public"]["Views"]["product_list"]["Row"]
 export type PurchaseListRow = Database["public"]["Views"]["purchase_list"]["Row"]
+export type CustomerListRow = Database["public"]["Views"]["customer_list"]["Row"]

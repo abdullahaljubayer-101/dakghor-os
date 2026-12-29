@@ -113,6 +113,7 @@ const ORDER_FIELDS = /* GraphQL */ `
     note
     email
     phone
+    customer { legacyResourceId }
     tags
     totalReceivedSet { shopMoney { amount } }
     currentTotalPriceSet { shopMoney { amount } }
@@ -168,6 +169,7 @@ interface ShopifyOrderNode {
   note: string | null
   email: string | null
   phone: string | null
+  customer: { legacyResourceId: string } | null
   tags: string[]
   totalReceivedSet: { shopMoney: { amount: string } }
   currentTotalPriceSet: { shopMoney: { amount: string } }
@@ -210,6 +212,8 @@ export interface FetchedOrder {
   bkashPaid: number
   /** Orders made in DakghorOS carry a tag that says where they came from. */
   source: "shopify" | "chat" | "phone"
+  /** The Shopify customer the order belongs to. The name below is the one of the delivery address. */
+  customerId: number | null
   customerName: string
   phone: string
   address: string
@@ -265,7 +269,8 @@ function toFetchedOrder(n: ShopifyOrderNode): FetchedOrder {
         ? Number(n.totalReceivedSet.shopMoney.amount)
         : 0,
     source: n.tags.includes(SOURCE_TAGS.chat) ? "chat" : n.tags.includes(SOURCE_TAGS.phone) ? "phone" : "shopify",
-    // Names come from the addresses: reading the customer record would need the extra read_customers scope.
+    customerId: n.customer ? Number(n.customer.legacyResourceId) : null,
+    // The parcel goes to the person in the address, who can have another name than the customer.
     customerName: (ship?.name || n.billingAddress?.name || "").trim(),
     phone: (ship?.phone || n.billingAddress?.phone || n.phone || "").trim(),
     address: [ship?.address1, ship?.address2].filter(Boolean).join(", ").trim(),
@@ -354,6 +359,11 @@ const WEBHOOK_TOPICS: { topic: string; fields: string[] }[] = [
   { topic: "PRODUCTS_CREATE", fields: ["id", "updated_at"] },
   { topic: "PRODUCTS_UPDATE", fields: ["id", "updated_at"] },
   { topic: "PRODUCTS_DELETE", fields: ["id"] },
+  { topic: "CUSTOMERS_CREATE", fields: ["id", "updated_at"] },
+  { topic: "CUSTOMERS_UPDATE", fields: ["id", "updated_at"] },
+  { topic: "CUSTOMERS_DELETE", fields: ["id"] },
+  { topic: "CUSTOMERS_MERGE", fields: ["admin_graphql_api_customer_kept_id", "admin_graphql_api_customer_deleted_id"] },
+  { topic: "CUSTOMERS_EMAIL_MARKETING_CONSENT_UPDATE", fields: ["customer_id", "email_marketing_consent"] },
   { topic: "INVENTORY_LEVELS_UPDATE", fields: ["inventory_item_id", "updated_at"] },
 ]
 

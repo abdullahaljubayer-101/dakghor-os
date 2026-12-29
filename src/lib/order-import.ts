@@ -14,6 +14,7 @@ async function addOrders(ctx: BusinessContext, orders: FetchedOrder[]): Promise<
     shopify_order_id: o.shopifyOrderId,
     order_number: o.orderNumber,
     shopify_created_at: o.createdAt,
+    shopify_customer_id: o.customerId,
     customer_name: o.customerName,
     phone: normalizeBdPhone(o.phone) ?? o.phone,
     address: o.address,

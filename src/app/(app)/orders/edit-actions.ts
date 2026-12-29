@@ -4,16 +4,17 @@ import { refresh } from "next/cache"
 import { z } from "zod"
 
 import { trySaveProductCosts } from "@/lib/costs"
+import { syncCustomer } from "@/lib/customers"
 import { getShopifyCredentials, requireBusiness, type SessionContext, type ShopifyCredentials } from "@/lib/dal"
 import type { Json, OrderRow } from "@/lib/database.types"
 import { fetchOrder, getAccessToken, ShopifyError } from "@/lib/integrations/shopify"
+import { findOrCreateCustomer, matchOrderCustomer } from "@/lib/integrations/shopify-customers"
 import { calculateCode } from "@/lib/integrations/shopify-discounts"
 import {
   createOrder,
   editOrder,
   fetchEditableOrder,
   recordBkashPayment,
-  saveCustomer,
   recordBkashRefund,
   sendConfirmation,
   TotalMismatch,
@@ -280,10 +281,21 @@ export async function updateCustomerAction(id: string, input: CustomerInput): Pr
     if (!["pending", "hold", "processing"].includes(order.order_status)) return fail(LOCKED)
     const creds = await getShopifyCredentials(ctx)
     if (!creds) return fail(NOT_CONNECTED)
-    const note = await updateOrderCustomer(creds, await getAccessToken(creds), order.shopify_order_id, customer)
+    const token = await getAccessToken(creds)
+    await updateOrderCustomer(creds, token, order.shopify_order_id, customer)
+    // The order itself is right from here on, so a problem with whose it is only gets reported.
+    let note = ""
+    let customerId = order.shopify_customer_id
+    try {
+      customerId = await matchOrderCustomer(creds, token, order.shopify_order_id, order, customer)
+      if (customerId !== null && customerId !== order.shopify_customer_id) await syncCustomer(ctx, creds, customerId, token)
+    } catch (e) {
+      note = ` Its customer in Shopify could not be checked: ${errorMessage(e)}`
+    }
     const { error } = await ctx.supabase
       .from("orders")
       .update({
+        shopify_customer_id: customerId,
         customer_name: customer.name,
         phone: customer.phone,
         email: customer.email,
@@ -405,6 +417,7 @@ export async function createOrderAction(input: z.input<typeof newOrderSchema>): 
 
   let order: OrderRow | null = null
   const problems: string[] = []
+  let belongsTo = ""
   try {
     const variants = await checkStock(ctx, creds, added.map((a) => ({ productId: a.productId, more: a.quantity })))
     const token = await getAccessToken(creds)
@@ -415,20 +428,24 @@ export async function createOrderAction(input: z.input<typeof newOrderSchema>): 
     if (priced && Math.abs(priced.total - discount - expectedTotal) > 0.1) {
       return fail(`Shopify makes the total ${formatTaka(priced.total - discount)} with ${code}. Nothing was made. Check the total and try again.`)
     }
-    // The order matters more than the name in Shopify's list, so a problem here is only reported.
-    const customerId = await saveCustomer(creds, token, customer).catch((e) => {
+    // The order matters more than whose it is in Shopify, so a problem here is only reported.
+    const owner = await findOrCreateCustomer(creds, token, customer).catch((e) => {
       problems.push(`The customer was not saved in Shopify: ${errorMessage(e)}`)
       return null
     })
+    if (owner && !owner.isNew && owner.name.toLowerCase() !== customer.name.toLowerCase()) {
+      belongsTo = ` It belongs to your customer ${owner.name || "without a name"}, who has the same email or phone number.`
+    }
     const shopifyId = await createOrder(
       creds,
       token,
-      { source, customer, customerId, lines, deliveryTitle: delivery, deliveryCharge, code: priced },
+      { source, customer, customerId: owner?.id ?? null, lines, deliveryTitle: delivery, deliveryCharge, code: priced },
       discount === 0,
     )
 
     // Shopify also tells us about the new order; whichever comes first adds it.
     await importShopifyOrder(ctx, creds, shopifyId)
+    if (owner) await syncCustomer(ctx, creds, owner.id, token).catch((e) => console.error("[customer]", e))
     const { data, error } = await ctx.supabase
       .from("orders")
       .select("*")
@@ -491,7 +508,7 @@ export async function createOrderAction(input: z.input<typeof newOrderSchema>): 
   return {
     ok: true,
     id: order!.id,
-    message: problems.length ? `${order!.order_number} was made, but check it.` : `${order!.order_number} was made in DakghorOS and Shopify.`,
+    message: problems.length ? `${order!.order_number} was made, but check it.` : `${order!.order_number} was made in DakghorOS and Shopify.${belongsTo}`,
     details: problems,
   }
 }
