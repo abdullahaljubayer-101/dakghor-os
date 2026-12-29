@@ -334,12 +334,45 @@ export interface OrderCustomer {
   note: string | null
 }
 
+/** Shopify keeps a name in two parts and joins them again with a space. */
+function nameParts(name: string) {
+  const words = name.trim().split(/\s+/)
+  return { firstName: words.slice(0, -1).join(" "), lastName: words[words.length - 1] }
+}
+
+/** Shopify only takes a customer's phone number with the country code. */
+const fullPhone = (phone: string) => `+88${phone}`
+
+/** Saves a customer's name in Shopify and returns their ID. An email or phone number that is new makes a new customer. */
+async function setCustomer(
+  creds: ShopifyCredentials,
+  token: string,
+  identifier: { id: string } | { email: string } | { phone: string },
+  name: string,
+): Promise<string> {
+  const data = await graphql<{ customerSet: { customer: { id: string } | null; userErrors: Errors } }>(
+    creds,
+    token,
+    `mutation SetCustomer($identifier: CustomerSetIdentifiers, $input: CustomerSetInput!) {
+      customerSet(identifier: $identifier, input: $input) { customer { id } userErrors { message } }
+    }`,
+    { identifier, input: { ...("id" in identifier ? {} : identifier), ...nameParts(name) } },
+  )
+  userErrors(data.customerSet.userErrors)
+  if (!data.customerSet.customer) throw new ShopifyError("Shopify did not save the customer.")
+  return data.customerSet.customer.id
+}
+
+/**
+ * The Shopify customer an order belongs to. Known by the email, or by the phone number when there is no email, the
+ * same as on the website. Shopify's order list shows this customer's name, not the one in the address.
+ */
+export const saveCustomer = (creds: ShopifyCredentials, token: string, c: OrderCustomer) =>
+  setCustomer(creds, token, c.email ? { email: c.email } : { phone: fullPhone(c.phone) }, c.name)
+
 function shippingAddress(c: OrderCustomer) {
-  // Shopify keeps the name in two parts and joins them again with a space.
-  const words = c.name.trim().split(/\s+/)
   return {
-    firstName: words.slice(0, -1).join(" "),
-    lastName: words[words.length - 1],
+    ...nameParts(c.name),
     phone: c.phone,
     address1: c.address,
     address2: "",
@@ -363,6 +396,8 @@ export async function createOrder(
   order: {
     source: "chat" | "phone"
     customer: OrderCustomer
+    /** From saveCustomer. Without it Shopify may show the order without a name. */
+    customerId: string | null
     lines: { variantId: number; quantity: number }[]
     deliveryTitle: string
     deliveryCharge: number
@@ -385,6 +420,12 @@ export async function createOrder(
       order: {
         currency: "BDT",
         email: customer.email,
+        ...(order.customerId
+          ? {
+              customer: { toAssociate: { id: order.customerId } },
+              ...(customer.email ? {} : { phone: fullPhone(customer.phone) }),
+            }
+          : {}),
         note: customer.note,
         tags: [SOURCE_TAGS[order.source]],
         financialStatus: "PENDING",
@@ -440,12 +481,43 @@ export async function sendConfirmation(
 
 // ---------- Customer details ----------
 
+/** Keeps the name in Shopify's order list the same as the order's: renames its customer, or links the right one. */
+async function syncOrderCustomer(creds: ShopifyCredentials, token: string, shopifyOrderId: number, customer: OrderCustomer) {
+  const id = orderGid(shopifyOrderId)
+  const { order } = await graphql<{
+    order: { email: string | null; customer: { id: string } | null; shippingAddress: { name: string | null } | null } | null
+  }>(creds, token, `query Linked($id: ID!) { order(id: $id) { email customer { id } shippingAddress { name } } }`, { id })
+  if (!order) throw new ShopifyError("Shopify doesn't have this order any more.")
+  const sameEmail = !customer.email || customer.email.toLowerCase() === order.email?.toLowerCase()
+  if (order.customer && sameEmail) {
+    if (order.shippingAddress?.name !== customer.name) await setCustomer(creds, token, { id: order.customer.id }, customer.name)
+    return
+  }
+  const customerId = await saveCustomer(creds, token, customer)
+  if (customerId === order.customer?.id) return
+  const data = await graphql<{ orderCustomerSet: { userErrors: Errors } }>(
+    creds,
+    token,
+    `mutation Link($orderId: ID!, $customerId: ID!) {
+      orderCustomerSet(orderId: $orderId, customerId: $customerId) { userErrors { message } }
+    }`,
+    { orderId: id, customerId },
+  )
+  userErrors(data.orderCustomerSet.userErrors)
+}
+
+/** Returns a note when only the name in Shopify's order list could not be changed: the order itself is right then. */
 export async function updateOrderCustomer(
   creds: ShopifyCredentials,
   token: string,
   shopifyOrderId: number,
   customer: OrderCustomer,
-): Promise<void> {
+): Promise<string> {
+  let note = ""
+  await syncOrderCustomer(creds, token, shopifyOrderId, customer).catch((e) => {
+    console.error("[order customer]", e)
+    note = ` The name in Shopify's order list may still be the old one${e instanceof ShopifyError ? `: ${e.message}` : "."}`
+  })
   const data = await graphql<{ orderUpdate: { userErrors: Errors } }>(
     creds,
     token,
@@ -460,6 +532,7 @@ export async function updateOrderCustomer(
     },
   )
   userErrors(data.orderUpdate.userErrors)
+  return note
 }
 
 // ---------- bKash money ----------

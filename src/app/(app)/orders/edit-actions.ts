@@ -13,6 +13,7 @@ import {
   editOrder,
   fetchEditableOrder,
   recordBkashPayment,
+  saveCustomer,
   recordBkashRefund,
   sendConfirmation,
   TotalMismatch,
@@ -279,7 +280,7 @@ export async function updateCustomerAction(id: string, input: CustomerInput): Pr
     if (!["pending", "hold", "processing"].includes(order.order_status)) return fail(LOCKED)
     const creds = await getShopifyCredentials(ctx)
     if (!creds) return fail(NOT_CONNECTED)
-    await updateOrderCustomer(creds, await getAccessToken(creds), order.shopify_order_id, customer)
+    const note = await updateOrderCustomer(creds, await getAccessToken(creds), order.shopify_order_id, customer)
     const { error } = await ctx.supabase
       .from("orders")
       .update({
@@ -294,7 +295,7 @@ export async function updateCustomerAction(id: string, input: CustomerInput): Pr
       .eq("id", id)
     if (error) throw error
     refresh()
-    return { ok: true, message: "Customer details saved in DakghorOS and Shopify." }
+    return { ok: true, message: `Customer details saved in DakghorOS and Shopify.${note}` }
   } catch (e) {
     return fail(errorMessage(e))
   }
@@ -414,7 +415,17 @@ export async function createOrderAction(input: z.input<typeof newOrderSchema>): 
     if (priced && Math.abs(priced.total - discount - expectedTotal) > 0.1) {
       return fail(`Shopify makes the total ${formatTaka(priced.total - discount)} with ${code}. Nothing was made. Check the total and try again.`)
     }
-    const shopifyId = await createOrder(creds, token, { source, customer, lines, deliveryTitle: delivery, deliveryCharge, code: priced }, discount === 0)
+    // The order matters more than the name in Shopify's list, so a problem here is only reported.
+    const customerId = await saveCustomer(creds, token, customer).catch((e) => {
+      problems.push(`The customer was not saved in Shopify: ${errorMessage(e)}`)
+      return null
+    })
+    const shopifyId = await createOrder(
+      creds,
+      token,
+      { source, customer, customerId, lines, deliveryTitle: delivery, deliveryCharge, code: priced },
+      discount === 0,
+    )
 
     // Shopify also tells us about the new order; whichever comes first adds it.
     await importShopifyOrder(ctx, creds, shopifyId)

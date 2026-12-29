@@ -401,7 +401,7 @@ function ForgotCurrentPassword({ email }: { email: string }) {
 
 /** The permissions the Shopify app needs, in the comma-separated form the Dev Dashboard expects. */
 const SHOPIFY_SCOPES =
-  "read_orders,read_all_orders,write_orders,read_order_edits,write_order_edits,read_fulfillments,write_fulfillments,read_merchant_managed_fulfillment_orders,write_merchant_managed_fulfillment_orders"
+  "read_orders,read_all_orders,write_orders,read_order_edits,write_order_edits,read_fulfillments,write_fulfillments,read_merchant_managed_fulfillment_orders,write_merchant_managed_fulfillment_orders,read_products,write_products,read_inventory,write_inventory,read_locations,read_publications,write_publications,read_files,write_files,read_discounts,read_draft_orders,write_draft_orders,read_customers,write_customers"
 
 function ExternalLink({ href, children }: { href: string; children: ReactNode }) {
   return (
