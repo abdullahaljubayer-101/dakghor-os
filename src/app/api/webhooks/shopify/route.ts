@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto"
 
 import { mergeCustomers, syncCustomer } from "@/lib/customers"
 import { getShopifyCredentials } from "@/lib/dal"
+import { orderOfFulfillment } from "@/lib/integrations/shopify"
 import { jobContext } from "@/lib/jobs/context"
 import { importShopifyOrder } from "@/lib/order-import"
 import { refreshOrders } from "@/lib/order-refresh"
@@ -30,6 +31,12 @@ export async function POST(request: Request) {
     if (topic === "customers/merge") {
       const ids = ["kept", "deleted"].map((k) => Number(String(message[`admin_graphql_api_customer_${k}_id`]).split("/").pop()))
       if (ids.every((n) => Number.isSafeInteger(n) && n > 0)) await mergeCustomers(ctx, creds, ids[0], ids[1])
+      return new Response(null, { status: 200 })
+    }
+    if (topic.startsWith("fulfillment_orders/")) {
+      const { id } = (message.fulfillment_order ?? {}) as { id?: unknown }
+      const orderId = typeof id === "string" && /^gid:\/\/shopify\/FulfillmentOrder\/\d+$/.test(id) ? await orderOfFulfillment(creds, id) : null
+      if (orderId) await refreshOrders(ctx, creds, { shopifyIds: [orderId] })
       return new Response(null, { status: 200 })
     }
     const id = Number(message.inventory_item_id ?? message.customer_id ?? message.id)

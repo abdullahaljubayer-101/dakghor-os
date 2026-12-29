@@ -390,6 +390,18 @@ export async function allOrderIds(creds: ShopifyCredentials, expected: number): 
   return data.ordersCount.count >= expected ? null : orderIds(creds, null)
 }
 
+/** The order a fulfillment order belongs to, by its "gid://shopify/FulfillmentOrder/..." ID. */
+export async function orderOfFulfillment(creds: ShopifyCredentials, id: string): Promise<number | null> {
+  const token = await getAccessToken(creds)
+  const data = await graphql<{ fulfillmentOrder: { order: { legacyResourceId: string } } | null }>(
+    creds,
+    token,
+    `query OrderOf($id: ID!) { fulfillmentOrder(id: $id) { order { legacyResourceId } } }`,
+    { id },
+  )
+  return data.fulfillmentOrder ? Number(data.fulfillmentOrder.order.legacyResourceId) : null
+}
+
 /** Whether products of a refunded or cancelled order went back into stock in Shopify. */
 export async function wasRestocked(creds: ShopifyCredentials, shopifyOrderId: number): Promise<boolean> {
   return restocked(await orderState(creds, await getAccessToken(creds), shopifyOrderId))
@@ -407,6 +419,11 @@ const WEBHOOK_TOPICS: { topic: string; fields: string[] }[] = [
   { topic: "ORDERS_CANCELLED", fields: ["id", "updated_at"] },
   { topic: "ORDERS_PAID", fields: ["id", "updated_at"] },
   { topic: "ORDERS_DELETE", fields: ["id"] },
+  // On hold and In progress don't count as a change of the order itself. These carry the fulfillment order.
+  { topic: "FULFILLMENT_ORDERS_PLACED_ON_HOLD", fields: [] },
+  { topic: "FULFILLMENT_ORDERS_HOLD_RELEASED", fields: [] },
+  { topic: "FULFILLMENT_ORDERS_PROGRESS_REPORTED", fields: [] },
+  { topic: "FULFILLMENT_ORDERS_MANUALLY_REPORTED_PROGRESS_STOPPED", fields: [] },
   { topic: "PRODUCTS_CREATE", fields: ["id", "updated_at"] },
   { topic: "PRODUCTS_UPDATE", fields: ["id", "updated_at"] },
   { topic: "PRODUCTS_DELETE", fields: ["id"] },
