@@ -24,19 +24,19 @@ interface CodeNode {
 
 const CODE_FIELDS = "status startsAt endsAt usageLimit asyncUsageCount codes(first: 10) { nodes { code } }"
 
-/** Every discount code in Shopify, the ones that can be used first. */
+/** Every discount code in Shopify, the ones that can be used first. (codeDiscountNodes leaves out codes made by an app.) */
 export async function fetchDiscountCodes(creds: ShopifyCredentials, token: string): Promise<DiscountCode[]> {
   const codes: DiscountCode[] = []
   for (let after: string | null = null; ; ) {
-    const data: { codeDiscountNodes: { nodes: { codeDiscount: CodeNode }[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } } =
+    const data: { discountNodes: { nodes: { discount: CodeNode }[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } } =
       await graphql(
         creds,
         token,
         `query Codes($after: String) {
-          codeDiscountNodes(first: 25, after: $after, sortKey: CREATED_AT, reverse: true) {
+          discountNodes(first: 25, after: $after, query: "method:code", sortKey: CREATED_AT, reverse: true) {
             pageInfo { hasNextPage endCursor }
             nodes {
-              codeDiscount {
+              discount {
                 ... on DiscountCodeBasic { summary ${CODE_FIELDS} }
                 ... on DiscountCodeFreeShipping { summary ${CODE_FIELDS} }
                 ... on DiscountCodeBxgy { summary ${CODE_FIELDS} }
@@ -47,15 +47,15 @@ export async function fetchDiscountCodes(creds: ShopifyCredentials, token: strin
         }`,
         { after },
       )
-    for (const { codeDiscount: d } of data.codeDiscountNodes.nodes) {
+    for (const { discount: d } of data.discountNodes.nodes) {
       const usedUp = Boolean(d.usageLimit) && (d.asyncUsageCount ?? 0) >= d.usageLimit!
       const status = d.status === "ACTIVE" ? (usedUp ? "used_up" : "active") : d.status === "SCHEDULED" ? "scheduled" : "expired"
       for (const { code } of d.codes?.nodes ?? []) {
         codes.push({ code, status, summary: d.summary || null, startsAt: d.startsAt ?? null, endsAt: d.endsAt ?? null })
       }
     }
-    if (!data.codeDiscountNodes.pageInfo.hasNextPage) break
-    after = data.codeDiscountNodes.pageInfo.endCursor
+    if (!data.discountNodes.pageInfo.hasNextPage) break
+    after = data.discountNodes.pageInfo.endCursor
   }
   return codes.sort((a, b) => Number(b.status === "active") - Number(a.status === "active"))
 }
