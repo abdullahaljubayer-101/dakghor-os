@@ -32,17 +32,20 @@ export interface PurchaseDraft {
   items: { productId: string; quantity: number; unitCost: number }[]
 }
 
-export function PurchaseForm({
-  products,
-  suppliers,
-  purchase,
-  onDone,
-}: {
+interface Props {
   products: PickProduct[]
   suppliers: string[]
   purchase?: PurchaseDraft
   onDone?: () => void
-}) {
+}
+
+/** Next.js keeps a page you leave as it was, so a new key after saving gives a blank form for the next purchase. */
+export function PurchaseForm(props: Props) {
+  const [round, setRound] = useState(0)
+  return <PurchaseFields key={round} {...props} onSaved={() => setRound((n) => n + 1)} />
+}
+
+function PurchaseFields({ products, suppliers, purchase, onDone, onSaved }: Props & { onSaved: () => void }) {
   const router = useRouter()
   const [supplier, setSupplier] = useState(purchase?.supplier ?? "")
   const [date, setDate] = useState(purchase?.date ?? todayDhaka())
@@ -87,8 +90,9 @@ export function PurchaseForm({
       })
       showResult(result)
       if (!result.ok) return
-      if (onDone) onDone()
-      else router.push(`/inventory/purchases/${result.id}`)
+      if (onDone) return onDone()
+      router.push(`/inventory/purchases/${result.id}`)
+      onSaved()
     })
   }
 

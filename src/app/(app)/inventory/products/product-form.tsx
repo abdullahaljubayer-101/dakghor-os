@@ -30,17 +30,20 @@ const STATUSES = [
 const numberOrNaN = (v: string) => (v.trim() === "" ? NaN : Number(v))
 const numberOrNull = (v: string) => (v.trim() === "" ? null : Number(v))
 
-export function ProductForm({
-  product,
-  photos: saved,
-  types,
-  tags: knownTags,
-}: {
+interface Props {
   product: ProductRow | null
   photos: { id: string; url: string }[]
   types: string[]
   tags: string[]
-}) {
+}
+
+/** Next.js keeps a page you leave as it was, so a new key after adding gives a blank form for the next product. */
+export function ProductForm(props: Props) {
+  const [round, setRound] = useState(0)
+  return <ProductFields key={round} {...props} onAdded={() => setRound((n) => n + 1)} />
+}
+
+function ProductFields({ product, photos: saved, types, tags: knownTags, onAdded }: Props & { onAdded: () => void }) {
   const router = useRouter()
   const originalText = htmlToText(product?.description ?? "")
   const [title, setTitle] = useState(product?.title ?? "")
@@ -105,7 +108,9 @@ export function ProductForm({
       if (product) return showResult(await saveProductAction(product.id, input))
       const result = await addProductAction({ ...input, stock: numberOrNaN(stock) })
       showResult(result)
-      if (result.ok) router.push(result.id ? `/inventory/products/${result.id}` : "/inventory")
+      if (!result.ok) return
+      router.push(result.id ? `/inventory/products/${result.id}` : "/inventory")
+      onAdded()
     })
   }
 

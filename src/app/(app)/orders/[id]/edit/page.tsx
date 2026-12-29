@@ -57,6 +57,7 @@ async function EditOrder({ params }: { params: PageProps<"/orders/[id]/edit">["p
       {back}
       <h1 className="text-2xl font-semibold tracking-tight">Edit {order.order_number}</h1>
       <EditForm
+        key={order.updated_at}
         orderId={order.id}
         live={live}
         products={products}
