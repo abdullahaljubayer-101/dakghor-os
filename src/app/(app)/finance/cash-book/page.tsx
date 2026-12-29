@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils"
 
 import { AddEntryButton } from "../entry-dialog"
 import { EntryList } from "../entry-list"
-import { signed } from "../statement"
+import { Money } from "../statement"
 import { CashBookFilters } from "./filters"
 
 export const metadata: Metadata = { title: "Cash book" }
@@ -77,7 +77,7 @@ async function CashBookContent({ searchParams }: { searchParams: PageProps<"/fin
             {total} {total === 1 ? "entry" : "entries"}
           </h2>
           <p className="text-muted-foreground tabular-nums">
-            In {signed(moneyIn)} · Out {signed(-moneyOut)}
+            In <Money amount={moneyIn} /> · Out <Money amount={moneyOut} />
             {total > PAGE_SIZE && " on this page"}
           </p>
         </div>

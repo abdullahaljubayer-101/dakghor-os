@@ -12,7 +12,7 @@ import { loadFunds, loadReports } from "@/lib/finance-data"
 import { AddEntryButton } from "./entry-dialog"
 import { EntryList } from "./entry-list"
 import { FundSettings } from "./fund-settings"
-import { ReportNotes, signed, Statement } from "./statement"
+import { Money, ReportNotes, Statement } from "./statement"
 
 export const metadata: Metadata = { title: "Finance" }
 
@@ -69,13 +69,13 @@ async function FinanceContent() {
       />
 
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        <StatCard label="Total money" icon={WalletIcon} value={signed(funds.total)} note="Everyone's funds together" tone="positive" />
+        <StatCard label="Total money" icon={WalletIcon} value={<Money amount={funds.total} />} note="Everyone's funds together" tone="positive" />
         {accounts.map((a) => (
           <StatCard
             key={a.id}
             label={`${a.name}'s fund`}
             icon={UserIcon}
-            value={signed(a.balance)}
+            value={<Money amount={a.balance} />}
             href={`/finance/cash-book?fund=${a.id}`}
             tone={a.balance < 0 ? "warning" : "default"}
           />
@@ -83,14 +83,14 @@ async function FinanceContent() {
         <StatCard
           label="Operating fund"
           icon={BanknoteIcon}
-          value={signed(funds.operating)}
+          value={<Money amount={funds.operating} />}
           note="Total money without the reserve"
           tone={funds.operating < 0 ? "warning" : "default"}
         />
         <StatCard
           label="Reserve fund"
           icon={PiggyBankIcon}
-          value={signed(funds.reserve)}
+          value={<Money amount={funds.reserve} />}
           note="Set aside, held within the funds above"
           href="/finance/cash-book?kind=reserve"
         />

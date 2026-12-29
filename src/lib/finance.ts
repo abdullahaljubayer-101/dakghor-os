@@ -71,6 +71,9 @@ export function entryChange(e: Pick<FinanceEntryRow, "kind" | "amount" | "accoun
   return ENTRY_KINDS[e.kind as EntryKind].flow === "in" ? amount : -amount
 }
 
+/** Money in is green, money out is red. */
+export const moneyTone = (amount: number) => (amount > 0 ? "text-money-in" : amount < 0 ? "text-money-out" : "text-muted-foreground")
+
 /** One line that says what an entry was for. */
 export function entryTitle(e: Pick<FinanceEntryRow, "kind" | "amount" | "category" | "person">): string {
   const label = ENTRY_KINDS[e.kind as EntryKind]?.label ?? e.kind

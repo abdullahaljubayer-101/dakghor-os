@@ -9,7 +9,7 @@ import { formatMonth } from "@/lib/finance"
 import { loadReports } from "@/lib/finance-data"
 import { cn } from "@/lib/utils"
 
-import { percent, ReportNotes, signed, Statement } from "../statement"
+import { Money, percent, ReportNotes, signed, Statement } from "../statement"
 
 export const metadata: Metadata = { title: "Reports" }
 
@@ -63,12 +63,12 @@ async function ReportsContent({ searchParams }: { searchParams: PageProps<"/fina
                   </Link>
                 </TableCell>
                 <TableCell className="text-right tabular-nums">{r.delivered + r.old.orders}</TableCell>
-                <TableCell className="text-right tabular-nums">{signed(r.netSales)}</TableCell>
-                <TableCell className="text-right text-muted-foreground tabular-nums">{signed(-r.productCost)}</TableCell>
-                <TableCell className="text-right tabular-nums">{signed(r.grossProfit)}</TableCell>
-                <TableCell className="text-right text-muted-foreground tabular-nums">{signed(-r.totalExpenses)}</TableCell>
-                <TableCell className={cn("text-right font-semibold tabular-nums", r.netProfit < 0 && "text-red-700")}>
-                  {signed(r.netProfit)}
+                <TableCell className="text-right tabular-nums"><Money amount={r.netSales} /></TableCell>
+                <TableCell className="text-right tabular-nums"><Money amount={-r.productCost} /></TableCell>
+                <TableCell className="text-right tabular-nums"><Money amount={r.grossProfit} /></TableCell>
+                <TableCell className="text-right tabular-nums"><Money amount={-r.totalExpenses} /></TableCell>
+                <TableCell className="text-right font-semibold tabular-nums">
+                  <Money amount={r.netProfit} />
                 </TableCell>
                 <TableCell className="pr-4 text-right tabular-nums">{percent(r.netMargin)}</TableCell>
               </TableRow>
@@ -95,7 +95,7 @@ async function ReportsContent({ searchParams }: { searchParams: PageProps<"/fina
           <StatCard label="Net margin" value={percent(report.netMargin)} note="Net profit out of net sales" />
           <StatCard
             label="Average order"
-            value={report.averageOrder === null ? "-" : signed(Math.round(report.averageOrder))}
+            value={report.averageOrder === null ? "-" : <Money amount={Math.round(report.averageOrder)} />}
             note={report.delivered ? "Collected per delivered order" : "Received per order, after courier charges"}
           />
           <StatCard

@@ -12,6 +12,7 @@ import { dateFmt, loadOrderFacts, loadPayouts, monthStartDhaka, sum } from "@/li
 
 import { PayoutStatus } from "../payout-status"
 import { SyncButton } from "../sync-button"
+import { Money } from "../statement"
 
 export const metadata: Metadata = { title: "Payouts" }
 export const maxDuration = 300
@@ -60,26 +61,26 @@ async function PayoutsContent() {
         <StatCard
           label="Received this month"
           icon={BanknoteIcon}
-          value={formatTaka(sum(thisMonth, (p) => p.received))}
+          value={<Money amount={sum(thisMonth, (p) => p.received)} />}
           note={`${thisMonth.length} payout${thisMonth.length === 1 ? "" : "s"}`}
           tone="positive"
         />
         <StatCard
           label="Received in total"
           icon={ReceiptIcon}
-          value={formatTaka(sum(paid, (p) => p.received))}
+          value={<Money amount={sum(paid, (p) => p.received)} />}
           note={`From ${formatTaka(collected)} collected`}
         />
         <StatCard
           label="Steadfast charges"
           icon={TruckIcon}
-          value={formatTaka(fees)}
+          value={<Money amount={-fees} />}
           note={collected ? `${((fees / collected) * 100).toFixed(1)}% of cash collected` : "Delivery and COD charges"}
         />
         <StatCard
           label="Waiting for payout"
           icon={ClockIcon}
-          value={formatTaka(sum(awaiting, codAmount))}
+          value={<Money amount={sum(awaiting, codAmount)} />}
           note={`${awaiting.length} delivered order${awaiting.length === 1 ? "" : "s"} still Unpaid`}
           href="/orders?status=complete&payment=unpaid"
           tone={awaiting.length ? "warning" : "default"}
@@ -123,14 +124,14 @@ async function PayoutsContent() {
                       {p.paid_at ? dateFmt.format(new Date(p.paid_at)) : "-"}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{p.parcels}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatTaka(p.collected)}</TableCell>
-                    <TableCell className="text-right text-muted-foreground tabular-nums">
-                      −{formatTaka(p.delivery_charges)}
+                    <TableCell className="text-right tabular-nums"><Money amount={p.collected} /></TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      <Money amount={-p.delivery_charges} />
                     </TableCell>
-                    <TableCell className="text-right text-muted-foreground tabular-nums">
-                      −{formatTaka(p.cod_charge)}
+                    <TableCell className="text-right tabular-nums">
+                      <Money amount={-p.cod_charge} />
                     </TableCell>
-                    <TableCell className="text-right font-semibold tabular-nums">{formatTaka(p.received)}</TableCell>
+                    <TableCell className="text-right font-semibold tabular-nums"><Money amount={p.received} /></TableCell>
                     <TableCell className="pr-4">
                       <PayoutStatus status={p.status_label} />
                     </TableCell>
@@ -151,7 +152,7 @@ async function PayoutsContent() {
                       </p>
                     </div>
                     <div className="text-right">
-                      <p className="font-semibold tabular-nums">{formatTaka(p.received)}</p>
+                      <p className="font-semibold tabular-nums"><Money amount={p.received} /></p>
                       <PayoutStatus status={p.status_label} />
                     </div>
                   </Link>

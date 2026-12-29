@@ -1,11 +1,13 @@
 import { AlertTriangleIcon } from "lucide-react"
 
-import type { MonthReport } from "@/lib/finance"
+import { moneyTone, type MonthReport } from "@/lib/finance"
 import { formatTaka } from "@/lib/orders"
 import { cn } from "@/lib/utils"
 
 /** Taka with a proper minus sign in front. */
 export const signed = (amount: number) => (amount < 0 ? `−${formatTaka(-amount)}` : formatTaka(amount || 0))
+/** An amount in its color: green for money in, red for money out. */
+export const Money = ({ amount }: { amount: number }) => <span className={moneyTone(amount)}>{signed(amount)}</span>
 export const percent = (ratio: number | null) => (ratio === null ? "-" : `${(ratio * 100).toFixed(1).replace("-", "−")}%`)
 
 /** What to know before trusting the month's profit. */
@@ -94,9 +96,9 @@ export function Line({
   return (
     <div className={cn("flex items-baseline justify-between gap-4", total && "border-t pt-1.5 font-medium", strong && "text-base font-semibold")}>
       <dt className={cn(muted && "text-muted-foreground")}>{label}</dt>
-      <dd className={cn("shrink-0 tabular-nums", muted && "text-muted-foreground", strong && amount < 0 && "text-red-700")}>
+      <dd className="shrink-0 tabular-nums">
         {note && <span className="mr-2 text-xs font-normal text-muted-foreground">{note}</span>}
-        {signed(amount)}
+        <Money amount={amount} />
       </dd>
     </div>
   )

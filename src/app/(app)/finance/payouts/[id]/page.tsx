@@ -15,6 +15,7 @@ import { dateTimeFmt, parcelStatusLabel } from "@/lib/stats"
 import { cn } from "@/lib/utils"
 
 import { PayoutStatus } from "../../payout-status"
+import { Money } from "../../statement"
 
 export const metadata: Metadata = { title: "Payout" }
 
@@ -77,10 +78,10 @@ async function PayoutDetail({ params }: { params: PageProps<"/finance/payouts/[i
       </p>
 
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Cash collected" value={formatTaka(Number(payout.collected))} />
-        <StatCard label="Delivery charges" value={`−${formatTaka(Number(payout.delivery_charges))}`} />
-        <StatCard label="COD charge" value={`−${formatTaka(Number(payout.cod_charge))}`} />
-        <StatCard label="You received" value={formatTaka(Number(payout.received))} tone="positive" />
+        <StatCard label="Cash collected" value={<Money amount={Number(payout.collected)} />} />
+        <StatCard label="Delivery charges" value={<Money amount={-Number(payout.delivery_charges)} />} />
+        <StatCard label="COD charge" value={<Money amount={-Number(payout.cod_charge)} />} />
+        <StatCard label="You received" value={<Money amount={Number(payout.received)} />} tone="positive" />
       </section>
 
       <section className="overflow-hidden rounded-xl border bg-background">
@@ -141,13 +142,13 @@ async function PayoutDetail({ params }: { params: PageProps<"/finance/payouts/[i
                   )}
                   title={item.delivery_status === "cancelled" ? "Returned: nothing was collected" : undefined}
                 >
-                  {formatTaka(Number(item.cod_amount))}
+                  {item.delivery_status === "cancelled" ? formatTaka(Number(item.cod_amount)) : <Money amount={Number(item.cod_amount)} />}
                 </TableCell>
-                <TableCell className="hidden text-right text-muted-foreground tabular-nums sm:table-cell">
-                  −{formatTaka(Number(item.delivery_charge))}
+                <TableCell className="hidden text-right tabular-nums sm:table-cell">
+                  <Money amount={-Number(item.delivery_charge)} />
                 </TableCell>
-                <TableCell className="hidden text-right text-muted-foreground tabular-nums sm:table-cell">
-                  −{formatTaka(Number(item.cod_charge))}
+                <TableCell className="hidden text-right tabular-nums sm:table-cell">
+                  <Money amount={-Number(item.cod_charge)} />
                 </TableCell>
                 <TableCell className="hidden pr-4 lg:table-cell">
                   {item.orders ? (
