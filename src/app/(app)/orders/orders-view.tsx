@@ -5,6 +5,7 @@ import {
   ChevronRightIcon,
   DownloadIcon,
   Loader2Icon,
+  PhoneIcon,
   PlusIcon,
   RefreshCwIcon,
   SearchIcon,
@@ -17,6 +18,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react"
 import { toast } from "sonner"
 
 import { showResult } from "@/components/action-result"
+import { CopyButton } from "@/components/copy-button"
 import { ConnectPrinterButton } from "@/components/printer/printer-buttons"
 import { OrderStatusBadge, PaymentStatusBadge } from "@/components/status-badges"
 import { NO_CHANGE, StatusSelect } from "@/components/status-select"
@@ -398,10 +400,13 @@ export function OrdersView({
                     />
                   )}
                 </TableCell>
-                <TableCell className={cn("font-medium", struck(order))}>
-                  <Link href={`/orders/${order.id}`} className="underline-offset-4 hover:underline">
-                    {order.order_number}
-                  </Link>
+                <TableCell className="font-medium">
+                  <div className="flex items-center gap-0.5">
+                    <Link href={`/orders/${order.id}`} className={cn("underline-offset-4 hover:underline", struck(order))}>
+                      {order.order_number}
+                    </Link>
+                    <CopyButton value={order.order_number} label="order ID" />
+                  </div>
                 </TableCell>
                 <TableCell className={cn("whitespace-nowrap", struck(order))}>
                   <OrderDate value={order.shopify_created_at} />
@@ -410,7 +415,12 @@ export function OrdersView({
                   <ConsignmentLink order={order} />
                 </TableCell>
                 <TableCell className={cn("max-w-56 truncate", struck(order))}>{order.customer_name || "-"}</TableCell>
-                <TableCell className={cn("font-mono text-[13px]", struck(order))}>{order.phone || "-"}</TableCell>
+                <TableCell className="font-mono text-[13px]">
+                  <div className="flex items-center gap-0.5">
+                    <span className={struck(order)}>{order.phone || "-"}</span>
+                    {order.phone && <CopyButton value={order.phone} label="phone number" />}
+                  </div>
+                </TableCell>
                 <TableCell className={cn("text-right tabular-nums", struck(order))}>
                   {formatTaka(Number(order.total_amount))}
                 </TableCell>
@@ -457,11 +467,12 @@ export function OrdersView({
             )}
             <div className="grid min-w-0 flex-1 gap-1.5">
               <div className="flex items-center justify-between gap-2">
-                <div className={cn("flex min-w-0 items-baseline gap-2", struck(order))}>
-                  <Link href={`/orders/${order.id}`} className="font-semibold underline-offset-4 hover:underline">
+                <div className="flex min-w-0 items-center gap-1">
+                  <Link href={`/orders/${order.id}`} className={cn("font-semibold underline-offset-4 hover:underline", struck(order))}>
                     {order.order_number}
                   </Link>
-                  <span className="truncate text-xs text-muted-foreground">
+                  <CopyButton value={order.order_number} label="order ID" className="size-8" />
+                  <span className={cn("truncate text-xs text-muted-foreground", struck(order))}>
                     <ConsignmentLink order={order} />
                   </span>
                 </div>
@@ -470,9 +481,21 @@ export function OrdersView({
               <p className={cn("truncate text-sm", struck(order))}>{order.customer_name || "-"}</p>
               <p className="text-xs text-muted-foreground">{orderDateTimeFmt.format(new Date(order.shopify_created_at))}</p>
               <div className="flex items-center justify-between gap-2">
-                <a href={`tel:${order.phone}`} className={cn("w-fit font-mono text-[13px] text-muted-foreground", struck(order))}>
-                  {order.phone || "-"}
-                </a>
+                <div className="flex min-w-0 items-center gap-1">
+                  <span className={cn("font-mono text-[13px] text-muted-foreground", struck(order))}>{order.phone || "-"}</span>
+                  {order.phone && (
+                    <>
+                      <CopyButton value={order.phone} label="phone number" className="size-8" />
+                      <a
+                        href={`tel:${order.phone}`}
+                        aria-label={`Call ${order.customer_name || order.phone}`}
+                        className={cn(buttonVariants({ variant: "outline", size: "icon" }), "size-8 text-money-in")}
+                      >
+                        <PhoneIcon className="size-3.5" />
+                      </a>
+                    </>
+                  )}
+                </div>
                 <span className={cn("text-sm font-medium tabular-nums", struck(order))}>
                   {formatTaka(Number(order.total_amount))}
                 </span>
