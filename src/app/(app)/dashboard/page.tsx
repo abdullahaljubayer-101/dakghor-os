@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils"
 
 import { SteadfastNotice } from "../orders/[id]/steadfast-notice"
 import { DeletedInShopify } from "./deleted-in-shopify"
+import { RefundedInShopify } from "./refunded-in-shopify"
 import { RefundsDue } from "./refunds-due"
 
 export const metadata: Metadata = { title: "Dashboard" }
@@ -42,7 +43,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
 
 async function DashboardContent() {
   const ctx = await requireBusiness()
-  const [orders, payouts, { count: returns }, { data: stock }, { data: refunds }, { data: booked }, { data: deleted }] = await Promise.all([
+  const [orders, payouts, { count: returns }, { data: stock }, { data: refunds }, { data: booked }, { data: deleted }, { data: refunded }] = await Promise.all([
     loadOrderFacts(ctx),
     loadPayouts(ctx),
     ctx.supabase.from("orders").select("id", { count: "exact", head: true }).eq("business_id", ctx.business.id).eq("return_state", "waiting"),
@@ -66,6 +67,13 @@ async function DashboardContent() {
       .eq("business_id", ctx.business.id)
       .not("deleted_in_shopify_at", "is", null)
       .order("deleted_in_shopify_at"),
+    ctx.supabase
+      .from("orders")
+      .select("id, order_number, customer_name, bkash_paid, refund_asked, steadfast_consignment_id")
+      .eq("business_id", ctx.business.id)
+      .gt("refund_asked", 0)
+      .in("order_status", ["pending", "hold", "processing"])
+      .order("updated_at"),
   ])
 
   // Orders that changed after they were sent, here or in Shopify.
@@ -101,6 +109,7 @@ async function DashboardContent() {
           ))}
         </section>
       )}
+      {refunded && refunded.length > 0 && <RefundedInShopify orders={refunded} />}
       {deleted && deleted.length > 0 && <DeletedInShopify orders={deleted} />}
       {refunds && refunds.length > 0 && <RefundsDue orders={refunds} />}
 

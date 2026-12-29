@@ -17,6 +17,13 @@ const isBooked = (o: OrderRow) => Boolean(o.sent_to_steadfast_at || o.steadfast_
 const round = (n: number) => Math.round(n * 100) / 100
 const contents = (items: OrderItem[]) => items.map((i) => `${i.variantId ?? i.name}x${i.quantity}`).sort().join()
 
+/** Money Shopify refunded that isn't written down here as sent back. */
+function refundedMore(order: OrderRow, shop: FetchedOrder, paid = Number(order.bkash_paid), total = Number(order.total_amount)) {
+  const cameIn = order.order_status === "complete" && order.payment_status !== "unpaid" ? total : paid
+  const more = round(cameIn - shop.netPaid - Number(order.refunded) - Number(order.refund_replaced))
+  return more > 0.1 ? more : 0
+}
+
 /** What was changed in Shopify itself since the order came in, or null when both are the same. */
 function changesFrom(order: OrderRow, shop: FetchedOrder): { update: OrderUpdate; what: string[] } | null {
   const update: OrderUpdate = {}
@@ -75,18 +82,25 @@ function changesFrom(order: OrderRow, shop: FetchedOrder): { update: OrderUpdate
 
   if (delivered && refunded) {
     // Money sent back because the order became cheaper before it was delivered is already out of its total.
-    const back = round(Math.min(total, shop.received) - shop.netPaid)
-    if (back > Number(order.refunded) + 0.1) {
-      const more = round(back - Number(order.refunded))
-      update.refunded = back
+    const more = refundedMore(order, shop)
+    if (more) {
+      update.refunded = round(Number(order.refunded) + more)
       update.refund_due = round(Number(order.refund_due) + more)
       what.push(`refunded, send ${formatTaka(more)} back by bKash`)
     }
-    if (back > 0.1 && isPaid(order.payment_status)) update.payment_status = shop.paymentStatus
+    if ((more || Number(order.refunded)) && isPaid(order.payment_status)) update.payment_status = shop.paymentStatus
   } else if (cancelled && refunded && isPaid(order.payment_status) && wasPaid > 0) {
     // Cancelled first, refunded later.
     Object.assign(update, { payment_status: "refunded", bkash_kept: 0, refund_due: wasPaid } satisfies OrderUpdate)
     what.push(`refunded, send ${formatTaka(wasPaid)} back by bKash`)
+  }
+
+  if (isOpen(order)) {
+    // Cancel it, or let the rider collect the money? The Dashboard asks.
+    const paid = Number(update.bkash_paid ?? order.bkash_paid)
+    const asked = refunded && paid > 0 ? refundedMore(order, shop, paid) : 0
+    if (asked !== Number(order.refund_asked)) update.refund_asked = asked
+    if (asked > Number(order.refund_asked)) what.push(`${formatTaka(asked)} refunded, see the Dashboard`)
   }
 
   if (!cancelled && !isBooked(order) && shop.orderStatus && shop.orderStatus !== order.order_status) {
@@ -123,8 +137,7 @@ async function cancelledFrom(creds: ShopifyCredentials, order: OrderRow, shop: F
   const refunded = payment === "refunded" || payment === "partially_refunded"
   if (order.order_status === "complete") {
     // Delivered, and taken back after that.
-    const back = refunded ? round(Math.min(Number(order.total_amount), shop.received) - shop.netPaid) : 0
-    const more = Math.max(0, round(back - Number(order.refunded)))
+    const more = refunded ? refundedMore(order, shop) : 0
     return {
       order_status: "cancelled",
       payment_status: payment,
@@ -139,7 +152,7 @@ async function cancelledFrom(creds: ShopifyCredentials, order: OrderRow, shop: F
   return {
     order_status: "cancelled",
     payment_status: payment,
-    ...(refunded && wasPaid > 0 ? { refund_due: Math.max(0, round(wasPaid - shop.netPaid)) } : {}),
+    ...(refunded && wasPaid > 0 ? { refund_due: round(Number(order.refund_due) + Math.max(0, wasPaid - Number(order.refunded) - shop.netPaid)), refunded: 0 } : {}),
   }
 }
 

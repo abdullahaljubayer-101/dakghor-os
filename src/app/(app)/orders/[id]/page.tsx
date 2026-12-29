@@ -14,6 +14,7 @@ import { formatTaka, isOldOrder, orderEditable, orderItems, steadfastChanges, st
 import { cn } from "@/lib/utils"
 
 import { DeletedInShopify } from "../../dashboard/deleted-in-shopify"
+import { RefundedInShopify } from "../../dashboard/refunded-in-shopify"
 import { ReceiveReturn } from "../../inventory/returns/receive-return"
 import { CustomerOrders } from "./customer-orders"
 import { CustomerDialog } from "./customer-dialog"
@@ -88,6 +89,9 @@ async function OrderDetail({ params }: { params: PageProps<"/orders/[id]">["para
           {order.source === "sheet" && " · Old order, can only be looked at"}
         </p>
 
+        {Number(order.refund_asked) > 0 && ["pending", "hold", "processing"].includes(order.order_status) && (
+          <RefundedInShopify orders={[order]} />
+        )}
         {order.deleted_in_shopify_at && <DeletedInShopify orders={[order]} />}
         {changes.length > 0 && <SteadfastNotice orderId={order.id} changes={changes} consignmentId={order.steadfast_consignment_id} />}
 

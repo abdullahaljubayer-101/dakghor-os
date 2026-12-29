@@ -209,9 +209,7 @@ export interface FetchedOrder {
   cancelled: boolean
   /** What Shopify's Unfulfilled / On hold / In progress / Fulfilled is called here; null for anything in between. */
   orderStatus: "pending" | "hold" | "processing" | "complete" | null
-  /** All the money that came in, before anything was sent back. */
-  received: number
-  /** What is left of it after refunds. */
+  /** The money that came in, less what was refunded. */
   netPaid: number
   paymentStatus: PaymentStatus
   /** Part of the total that came in by bKash while the rest is still unpaid. */
@@ -276,7 +274,6 @@ function toFetchedOrder(n: ShopifyOrderNode): FetchedOrder {
     createdAt: n.createdAt,
     cancelled,
     orderStatus: STAGES[n.displayFulfillmentStatus] ?? null,
-    received: Number(n.totalReceivedSet.shopMoney.amount),
     netPaid: Number(n.netPaymentSet.shopMoney.amount),
     paymentStatus: paymentStatusFromShopify(n),
     bkashPaid:
@@ -826,11 +823,15 @@ async function openFulfillmentOrder(creds: ShopifyCredentials, token: string, id
   userErrors(data.fulfillmentOrderOpen.userErrors)
 }
 
-/** Records the outstanding balance as paid in Shopify. Does nothing if Shopify already shows it Paid. */
+/**
+ * Records the outstanding balance as paid in Shopify. Does nothing if Shopify already shows it Paid, or refunded: it
+ * takes no new payment then, so what the rider collects after a refund is only written down here.
+ */
 export async function markAsPaid(creds: ShopifyCredentials, token: string, shopifyOrderId: number): Promise<void> {
   const state = await orderState(creds, token, shopifyOrderId)
   if (state.displayFinancialStatus === "PAID") return
   if (state.cancelledAt) throw new ShopifyError("the order is cancelled in Shopify, so it can't be marked paid.")
+  if (refundStatus(state.displayFinancialStatus)) return
   const data = await graphql<{ orderMarkAsPaid: { userErrors: { message: string }[] } }>(
     creds,
     token,

@@ -130,6 +130,10 @@ export async function sendToSteadfastAction(orderIds: string[]): Promise<ActionR
       problems.push(`${order.order_number}: already sent to Steadfast.`)
       continue
     }
+    if (Number(order.refund_asked) > 0) {
+      problems.push(`${order.order_number}: it was refunded in Shopify. Open it and choose what to do first.`)
+      continue
+    }
     if (order.order_status !== "pending" && order.order_status !== "hold") {
       problems.push(`${order.order_number}: only Pending or Hold orders can be sent.`)
       continue
@@ -250,6 +254,45 @@ export async function refundSentAction(id: string): Promise<ActionResult> {
 }
 
 /**
+ * The order was refunded in Shopify but not cancelled. "cod": the rider collects that money instead. "leave": the
+ * customer just got a part back, and the order goes on as paid.
+ */
+export async function refundedOrderAction(id: string, choice: "cod" | "leave"): Promise<ActionResult> {
+  if (!z.uuid().safeParse(id).success || !["cod", "leave"].includes(choice)) return fail("Order not found.")
+  const ctx = await requireBusiness()
+  const { data: order, error } = await ctx.supabase.from("orders").select("*").eq("business_id", ctx.business.id).eq("id", id).maybeSingle()
+  const asked = Number(order?.refund_asked)
+  if (error || !order || !asked || !["pending", "hold", "processing"].includes(order.order_status)) {
+    return fail(error ? errorMessage(error) : "This was already answered.")
+  }
+  const round = (n: number) => Math.round(n * 100) / 100
+  const { data, error: saveError } = await ctx.supabase
+    .from("orders")
+    .update({
+      refund_asked: 0,
+      refund_due: round(Number(order.refund_due) + asked),
+      ...(choice === "cod"
+        ? {
+            bkash_paid: round(Number(order.bkash_paid) - asked),
+            payment_status: "unpaid" as const,
+            refund_replaced: round(Number(order.refund_replaced) + asked),
+            ...keepBooked(order),
+          }
+        : { refunded: round(Number(order.refunded) + asked) }),
+    })
+    .eq("id", id)
+    .eq("updated_at", order.updated_at)
+    .select("id")
+  if (saveError || !data.length) return fail(saveError ? errorMessage(saveError) : "The order just changed. Please try again.")
+  refresh()
+  const message =
+    choice === "cod"
+      ? `The rider collects ${formatTaka(asked)}. Shopify keeps showing it as refunded.`
+      : "The order goes on as paid."
+  return { ok: true, message: `${order.order_number}: ${message} Send ${formatTaka(asked)} back by bKash.` }
+}
+
+/**
  * You deleted the order in Shopify, but it has money or a parcel here. Deleting it here too keeps what is written in
  * the cash book; keeping it cuts the link with Shopify, so it stays as it is.
  */
@@ -310,7 +353,7 @@ export async function updateStatusesAction(input: {
   // Every change Shopify can show is made there first; an order Shopify refuses is left unchanged here.
   // Shopify can't take a paid order back to unpaid, so that change stays in DakghorOS only.
   const problems: string[] = []
-  type Change = Partial<Pick<OrderRow, "payment_status" | "order_status" | "return_state" | "bkash_paid" | "bkash_kept" | "booked" | "shopify_paid_seen" | "refund_due">>
+  type Change = Partial<Pick<OrderRow, "payment_status" | "order_status" | "return_state" | "bkash_paid" | "bkash_kept" | "booked" | "shopify_paid_seen" | "refund_due" | "refunded">>
   const updates: { id: string; change: Change }[] = []
   let creds: ShopifyCredentials | null | undefined
   let token: (() => Promise<string>) | null = null

@@ -56,6 +56,7 @@ export async function pushToShopify(
     | "sent_to_steadfast_at"
     | "steadfast_consignment_id"
     | "bkash_paid"
+    | "refunded"
   >,
   status: OrderStatus,
   why: string,
@@ -71,7 +72,7 @@ export async function pushToShopify(
     // A parcel that already left isn't on the shelf: its products go back into stock when it's received.
     const note = `Cancelled by DakghorOS: ${why}`
     const result = await cancelOrder(creds, await token(), order.shopify_order_id, note, !wasSent(order), keep === 0)
-    const back = Math.round((Number(order.bkash_paid) - keep) * 100) / 100
+    const back = Math.round((Number(order.bkash_paid) - Number(order.refunded) - keep) * 100) / 100
     if (keep > 0 && back > 0 && (!result.already || !result.payment)) {
       // The order is cancelled by now, so a refund Shopify refuses must not stop the rest.
       try {
@@ -94,7 +95,9 @@ export function cancelledChange(order: OrderRow | CancelFields, result: CancelRe
   return {
     order_status: "cancelled" as const,
     bkash_kept: kept,
-    refund_due: Math.max(0, Math.round((paid - kept) * 100) / 100), // stays on the Dashboard until it was sent
+    // Stays on the Dashboard until it was sent, together with what still had to be sent before.
+    refund_due: Math.round((Number(order.refund_due) + Math.max(0, paid - Number(order.refunded) - kept)) * 100) / 100,
+    refunded: 0, // part of what is sent back now
     payment_status: kept > 0
       ? ("delivery_paid" as const)
       : order.bkash_paid > 0 // part of it was paid, so that part is sent back
@@ -105,10 +108,10 @@ export function cancelledChange(order: OrderRow | CancelFields, result: CancelRe
 }
 
 /** What the user has to know about the bKash money of a cancelled order; null when there was none. */
-export function bkashNote(order: Pick<OrderRow, "order_number" | "bkash_paid">, kept: number): string | null {
+export function bkashNote(order: Pick<OrderRow, "order_number" | "bkash_paid" | "refunded">, kept: number): string | null {
   const paid = Number(order.bkash_paid)
   if (!paid) return null
-  const back = Math.round((paid - kept) * 100) / 100
+  const back = Math.max(0, Math.round((paid - Number(order.refunded) - kept) * 100) / 100)
   return (
     ` ${order.order_number}:` +
     (kept ? ` ${formatTaka(kept)} kept for the delivery.` : "") +
@@ -116,7 +119,7 @@ export function bkashNote(order: Pick<OrderRow, "order_number" | "bkash_paid">, 
   )
 }
 
-type CancelFields = Pick<OrderRow, "bkash_paid" | "payment_status" | "order_status" | "sent_to_steadfast_at" | "steadfast_consignment_id">
+type CancelFields = Pick<OrderRow, "bkash_paid" | "refunded" | "refund_due" | "payment_status" | "order_status" | "sent_to_steadfast_at" | "steadfast_consignment_id">
 
 async function loadOrders(ctx: BusinessContext, status: OrderStatus): Promise<OrderRow[]> {
   const orders: OrderRow[] = []
