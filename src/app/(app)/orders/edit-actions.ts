@@ -7,6 +7,7 @@ import { trySaveProductCosts } from "@/lib/costs"
 import { getShopifyCredentials, requireBusiness, type SessionContext, type ShopifyCredentials } from "@/lib/dal"
 import type { Json, OrderRow } from "@/lib/database.types"
 import { fetchOrder, getAccessToken, ShopifyError } from "@/lib/integrations/shopify"
+import { calculateCode } from "@/lib/integrations/shopify-discounts"
 import {
   createOrder,
   editOrder,
@@ -26,6 +27,7 @@ import {
   DELIVERY_OPTIONS,
   deliveryOption,
   formatTaka,
+  FREE_DELIVERY,
   LIVE_SOURCES,
   normalizeBdPhone,
   orderEditable,
@@ -349,10 +351,44 @@ export async function addBkashPaymentAction(id: string, amount: number): Promise
 
 // ---------- New chat and phone orders ----------
 
+const codeField = z.string().trim().min(1).max(255)
+const codeSchema = z.object({ code: codeField, added: addedSchema.min(1), delivery: pricingFields.delivery })
+
+export type CodePrice = { ok: true; itemsOff: number; deliveryOff: number } | { ok: false; message: string }
+
+/** What a discount code takes off a new order, worked out by Shopify. */
+export async function priceCodeAction(input: z.input<typeof codeSchema>): Promise<CodePrice> {
+  const parsed = codeSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0].message }
+  const { code, added, delivery } = parsed.data
+  const ctx = await requireBusiness()
+  try {
+    const creds = await getShopifyCredentials(ctx)
+    if (!creds) return { ok: false, message: NOT_CONNECTED }
+    const { data, error } = await ctx.supabase
+      .from("products")
+      .select("id, shopify_variant_id")
+      .eq("business_id", ctx.business.id)
+      .in("id", added.map((a) => a.productId))
+    if (error) throw error
+    const variants = new Map(data.map((p) => [p.id, p.shopify_variant_id]))
+    if (added.some((a) => !variants.has(a.productId))) return { ok: false, message: "One of the products isn't in the shop any more." }
+    const { itemsOff, deliveryOff } = await calculateCode(creds, await getAccessToken(creds), code, {
+      lines: added.map((a) => ({ variantId: variants.get(a.productId)!, quantity: a.quantity })),
+      deliveryTitle: delivery,
+      deliveryCharge: chargeOf(delivery),
+    })
+    return { ok: true, itemsOff, deliveryOff }
+  } catch (e) {
+    return { ok: false, message: errorMessage(e) }
+  }
+}
+
 const newOrderSchema = z.object({
   source: z.enum(["chat", "phone"]),
   customer: customerSchema,
   added: addedSchema.min(1, "Add at least one product."),
+  code: codeField.nullable(),
   ...pricingFields,
   bkashPaid: z.number().min(0, "The bKash amount can't be negative.").multipleOf(0.01),
 })
@@ -360,7 +396,7 @@ const newOrderSchema = z.object({
 export async function createOrderAction(input: z.input<typeof newOrderSchema>): Promise<EditResult> {
   const parsed = newOrderSchema.safeParse(input)
   if (!parsed.success) return fail(parsed.error.issues[0].message)
-  const { source, customer, added, delivery, discount, expectedTotal, bkashPaid } = parsed.data
+  const { source, customer, added, code, delivery, discount, expectedTotal, bkashPaid } = parsed.data
   if (bkashPaid > expectedTotal) return fail("The bKash amount is more than the total.")
   const ctx = await requireBusiness()
   const creds = await getShopifyCredentials(ctx)
@@ -373,7 +409,12 @@ export async function createOrderAction(input: z.input<typeof newOrderSchema>): 
     const token = await getAccessToken(creds)
     const lines = added.map((a) => ({ variantId: variants.get(a.productId)!, quantity: a.quantity }))
     const deliveryCharge = chargeOf(delivery)
-    const shopifyId = await createOrder(creds, token, { source, customer, lines, deliveryTitle: delivery, deliveryCharge }, discount === 0)
+    // Worked out again: the code may have ended, or a price changed, since the form was filled in.
+    const priced = code ? await calculateCode(creds, token, code, { lines, deliveryTitle: delivery, deliveryCharge }) : null
+    if (priced && Math.abs(priced.total - discount - expectedTotal) > 0.1) {
+      return fail(`Shopify makes the total ${formatTaka(priced.total - discount)} with ${code}. Nothing was made. Check the total and try again.`)
+    }
+    const shopifyId = await createOrder(creds, token, { source, customer, lines, deliveryTitle: delivery, deliveryCharge, code: priced }, discount === 0)
 
     // Shopify also tells us about the new order; whichever comes first adds it.
     await importShopifyOrder(ctx, creds, shopifyId)
@@ -388,7 +429,16 @@ export async function createOrderAction(input: z.input<typeof newOrderSchema>): 
 
     if (discount > 0) {
       try {
-        const change: OrderChange = { quantities: [], added: [], deliveryTitle: delivery, deliveryCharge, discount, expectedTotal }
+        // A free delivery code already made the delivery free.
+        const free = Boolean(priced && priced.deliveryOff >= deliveryCharge)
+        const change: OrderChange = {
+          quantities: [],
+          added: [],
+          deliveryTitle: free ? FREE_DELIVERY : delivery,
+          deliveryCharge: free ? 0 : deliveryCharge,
+          discount,
+          expectedTotal,
+        }
         const made = order
         await whileChanging(ctx, made.id, async () =>
           saveEdit(ctx, creds, made, change, await editOrder(creds, token, shopifyId, change, false)),

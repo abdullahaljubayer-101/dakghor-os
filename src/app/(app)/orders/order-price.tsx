@@ -1,5 +1,7 @@
 "use client"
 
+import { useState } from "react"
+
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -16,17 +18,18 @@ export interface PriceDraft {
   discount: string
 }
 
-/** What an order comes to. `codeOff` is what the customer's own discount code takes off. */
-export function priceOf(products: number, codeOff: number, draft: PriceDraft) {
+/** What an order comes to. `codeOff` is what a discount code takes off the products, `deliveryOff` off the delivery. */
+export function priceOf(products: number, codeOff: number, draft: PriceDraft, deliveryOff = 0) {
   const charge = DELIVERY_OPTIONS.find((o) => o.title === draft.delivery)!.charge
   const discount = Math.max(0, round2(Number(draft.discount) || 0))
-  const before = round2(products - codeOff + charge)
+  const before = round2(products - codeOff + charge - deliveryOff)
   return { charge, discount, before, total: round2(before - discount), max: round2(products - codeOff) }
 }
 
 export function OrderPrice({
   products,
   codeOff = 0,
+  deliveryOff = 0,
   codeName,
   draft,
   onChange,
@@ -35,17 +38,20 @@ export function OrderPrice({
 }: {
   products: number
   codeOff?: number
+  deliveryOff?: number
   codeName?: string | null
   draft: PriceDraft
   onChange: (draft: PriceDraft) => void
   bkashPaid?: number
   wasDiscounted?: boolean
 }) {
-  const { charge, discount, before, total, max } = priceOf(products, codeOff, draft)
+  const { charge, discount, before, total, max } = priceOf(products, codeOff, draft, deliveryOff)
+  /** The total while it is being typed, so the box can also be empty or half filled in. */
+  const [typed, setTyped] = useState<string | null>(null)
   const setDiscount = (n: number) => onChange({ ...draft, discount: n > 0 ? String(round2(n)) : "" })
   const roundOptions = [...new Set(ROUND_STEPS.map((step) => Math.floor(before / step) * step))].filter((n) => n > 0 && n < before && before - n <= max)
   const due = Math.max(0, total - bkashPaid)
-  const cod = discount > 0 || codeOff > 0 || charge === 0 || wasDiscounted ? roundUpTo5(due) : due
+  const cod = discount > 0 || codeOff > 0 || charge - deliveryOff === 0 || wasDiscounted ? roundUpTo5(due) : due
 
   return (
     <div className="grid gap-4">
@@ -90,11 +96,18 @@ export function OrderPrice({
             inputMode="decimal"
             min={0}
             step="any"
-            value={String(total)}
-            onChange={(e) => setDiscount(e.target.value === "" ? 0 : before - Number(e.target.value))}
+            value={typed ?? String(total)}
+            onChange={(e) => {
+              setTyped(e.target.value)
+              setDiscount(e.target.value === "" ? 0 : before - Number(e.target.value))
+            }}
+            onBlur={() => setTyped(null)}
           />
         </div>
       </div>
+      {typed !== null && Number(typed) > before && (
+        <p className="text-xs text-destructive">Without a discount the total is {formatTaka(before)}, so it can&apos;t be more than that.</p>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         {roundOptions.length > 0 && <span className="text-xs text-muted-foreground">Round total down to</span>}
         {roundOptions.map((n) => (
@@ -113,7 +126,7 @@ export function OrderPrice({
       <dl className="grid gap-1.5 border-t pt-3 text-sm">
         <Row label="Products" value={formatTaka(products)} />
         {codeOff > 0 && <Row label={codeName ? `Code ${codeName}` : "Discount code"} value={`− ${formatTaka(round2(codeOff))}`} />}
-        <Row label="Delivery" value={charge ? formatTaka(charge) : "Free"} />
+        <Row label="Delivery" value={charge - deliveryOff > 0 ? formatTaka(charge - deliveryOff) : deliveryOff > 0 && codeName ? `Free with ${codeName}` : "Free"} />
         {discount > 0 && <Row label="Discount" value={`− ${formatTaka(discount)}`} />}
         <Row label="Order total" value={formatTaka(total)} strong />
         {bkashPaid > 0 && <Row label="Paid by bKash" value={`− ${formatTaka(bkashPaid)}`} />}

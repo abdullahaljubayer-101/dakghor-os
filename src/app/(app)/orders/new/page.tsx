@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/stat-card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { requireBusiness } from "@/lib/dal"
 
+import { loadCodes } from "../load-codes"
 import { loadSellProducts } from "../load-products"
 import { NewOrderForm } from "./new-order-form"
 
@@ -23,5 +24,8 @@ export default function NewOrderPage() {
 }
 
 async function NewOrder() {
-  return <NewOrderForm products={await loadSellProducts(await requireBusiness())} />
+  const ctx = await requireBusiness()
+  // Not waited for: Shopify can be slow, and the form is usable before the codes are in.
+  const codes = loadCodes(ctx)
+  return <NewOrderForm products={await loadSellProducts(ctx)} codes={codes} />
 }

@@ -2,17 +2,20 @@
 
 import { Loader2Icon } from "lucide-react"
 import { useRouter } from "next/navigation"
-import { useEffect, useState, useTransition } from "react"
+import { Suspense, useEffect, useState, useTransition } from "react"
 
 import { showResult } from "@/components/action-result"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Skeleton } from "@/components/ui/skeleton"
 import { formatTaka, normalizeBdPhone } from "@/lib/orders"
 
+import { CodeSelect } from "../code-select"
 import { CustomerFields } from "../customer-fields"
-import { createOrderAction, findCustomerAction, type CustomerInput, type KnownCustomer } from "../edit-actions"
+import { createOrderAction, findCustomerAction, priceCodeAction, type CodePrice, type CustomerInput, type KnownCustomer } from "../edit-actions"
+import type { LoadedCodes } from "../load-codes"
 import type { SellProduct } from "../load-products"
 import { lineQuantity, linesTotal, linesValid, OrderLines, type DraftLine } from "../order-lines"
 import { OrderPrice, priceOf, type PriceDraft } from "../order-price"
@@ -22,7 +25,24 @@ const SOURCES = [
   { value: "phone", label: "Phone call" },
 ] as const
 
-export function NewOrderForm({ products }: { products: SellProduct[] }) {
+/** How long the products must stay the same before Shopify is asked what the code takes off. */
+const CODE_DEBOUNCE_MS = 400
+
+interface Props {
+  products: SellProduct[]
+  codes: Promise<LoadedCodes>
+}
+
+/**
+ * Next.js keeps a page you leave as it was, typed text too. A new key after each order gives a blank form for the
+ * next one, while an order that isn't made yet is still there when you come back to it.
+ */
+export function NewOrderForm(props: Props) {
+  const [round, setRound] = useState(0)
+  return <OrderForm key={round} {...props} onDone={() => setRound((n) => n + 1)} />
+}
+
+function OrderForm({ products, codes, onDone }: Props & { onDone: () => void }) {
   const router = useRouter()
   const [source, setSource] = useState<"chat" | "phone">("chat")
   const [customer, setCustomer] = useState<CustomerInput>({ name: "", phone: "", email: "", address: "", city: "", note: "" })
@@ -47,10 +67,35 @@ export function NewOrderForm({ products }: { products: SellProduct[] }) {
   }, [phone])
   const earlier = known && known.phone === phone ? known.customer : null
 
+  // What the discount code takes off. Shopify works it out again whenever the products or the delivery change.
+  const [code, setCode] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const [priced, setPriced] = useState<{ key: string; result: CodePrice } | null>(null)
+  const added = lines.filter((l) => lineQuantity(l) > 0).map((l) => ({ productId: l.productId!, quantity: lineQuantity(l) }))
+  const codeKey = code && added.length ? JSON.stringify({ code, added, delivery: price.delivery, attempt }) : null
+  useEffect(() => {
+    if (!codeKey) return
+    let current = true
+    const timer = setTimeout(async () => {
+      const { code, added, delivery } = JSON.parse(codeKey)
+      const result = await priceCodeAction({ code, added, delivery }).catch(
+        (): CodePrice => ({ ok: false, message: "The discount could not be worked out. Pick the code again to retry." }),
+      )
+      if (current) setPriced({ key: codeKey, result })
+    }, CODE_DEBOUNCE_MS)
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
+  }, [codeKey])
+  const pricing = codeKey !== null && priced?.key !== codeKey
+  const codeResult = codeKey !== null && !pricing ? priced!.result : null
+  const off = codeResult?.ok ? codeResult : { itemsOff: 0, deliveryOff: 0 }
+
   const gross = linesTotal(lines)
-  const { total, max, discount } = priceOf(gross, 0, price)
+  const { total, max, discount } = priceOf(gross, off.itemsOff, price, off.deliveryOff)
   const paid = Math.max(0, Number(bkash) || 0)
-  const valid = linesValid(lines) && total >= 0 && discount <= max && paid <= total
+  const valid = linesValid(lines) && !pricing && codeResult?.ok !== false && total >= 0 && discount <= max && paid <= total
 
   function save(event: React.FormEvent) {
     event.preventDefault()
@@ -58,14 +103,18 @@ export function NewOrderForm({ products }: { products: SellProduct[] }) {
       const result = await createOrderAction({
         source,
         customer,
-        added: lines.map((l) => ({ productId: l.productId!, quantity: lineQuantity(l) })),
+        added,
+        code,
         delivery: price.delivery,
         discount,
         expectedTotal: total,
         bkashPaid: paid,
       })
       showResult(result)
-      if (result.id) router.push(`/orders/${result.id}`)
+      if (result.id) {
+        router.push(`/orders/${result.id}`)
+        onDone()
+      } else setAttempt((n) => n + 1) // the code or a price may have changed: ask Shopify again
     })
   }
 
@@ -125,7 +174,39 @@ export function NewOrderForm({ products }: { products: SellProduct[] }) {
           <CardTitle>Delivery and price</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4">
-          <OrderPrice products={gross} draft={price} onChange={setPrice} bkashPaid={paid} />
+          <div className="grid gap-1.5">
+            <Label>Discount code</Label>
+            <Suspense fallback={<Skeleton className="h-8 w-full rounded-lg" />}>
+              <CodeSelect loaded={codes} value={code} onChange={(c) => (setCode(c), setAttempt((n) => n + 1))} />
+            </Suspense>
+            {code && !codeKey && <p className="text-xs text-muted-foreground">Add a product, and {code} takes its discount off by itself.</p>}
+            {pricing && (
+              <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Loader2Icon className="size-3 animate-spin" />
+                Working out {code}...
+              </p>
+            )}
+            {codeResult?.ok && (
+              <p role="status" className="text-xs text-money-in">
+                {code} takes off {formatTaka(codeResult.itemsOff + codeResult.deliveryOff)}
+                {codeResult.deliveryOff > 0 && ", the delivery charge"}.
+              </p>
+            )}
+            {codeResult?.ok === false && (
+              <p role="alert" className="text-xs text-destructive">
+                {codeResult.message} Pick another code, or No code.
+              </p>
+            )}
+          </div>
+          <OrderPrice
+            products={gross}
+            codeOff={off.itemsOff}
+            deliveryOff={off.deliveryOff}
+            codeName={code}
+            draft={price}
+            onChange={setPrice}
+            bkashPaid={paid}
+          />
           <div className="grid gap-1.5 border-t pt-4">
             <Label htmlFor="bkash">Already paid by bKash (Tk)</Label>
             <div className="flex flex-wrap items-center gap-2">

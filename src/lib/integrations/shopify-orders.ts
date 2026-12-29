@@ -2,6 +2,7 @@ import "server-only"
 
 import type { ShopifyCredentials } from "@/lib/dal"
 
+import type { CodeResult } from "./shopify-discounts"
 import { graphql, orderGid, setFulfillmentStage, ShopifyError, SOURCE_TAGS, userErrors } from "./shopify"
 
 // Making orders in Shopify, and changing ones that already came in.
@@ -348,6 +349,13 @@ function shippingAddress(c: OrderCustomer) {
   }
 }
 
+/** The code the way Shopify stores it on website orders too: a percentage, a fixed amount or free delivery. */
+function orderDiscount({ code, itemsOff, percent }: CodeResult) {
+  if (itemsOff <= 0) return { freeShippingDiscountCode: { code } }
+  if (percent !== null) return { itemPercentageDiscountCode: { code, percentage: percent } }
+  return { itemFixedDiscountCode: { code, amountSet: { shopMoney: money(itemsOff) } } }
+}
+
 /** Creates the order, takes its products out of stock, and returns its Shopify ID. `email` sends the confirmation. */
 export async function createOrder(
   creds: ShopifyCredentials,
@@ -358,6 +366,7 @@ export async function createOrder(
     lines: { variantId: number; quantity: number }[]
     deliveryTitle: string
     deliveryCharge: number
+    code: CodeResult | null
   },
   email: boolean,
 ): Promise<number> {
@@ -381,6 +390,7 @@ export async function createOrder(
         financialStatus: "PENDING",
         shippingAddress: address,
         billingAddress: address,
+        ...(order.code ? { discountCode: orderDiscount(order.code) } : {}),
         // Without these two, Shopify adds 15% tax on a later edit and can't mark the order "In progress".
         lineItems: order.lines.map((l) => ({
           variantId: `gid://shopify/ProductVariant/${l.variantId}`,
