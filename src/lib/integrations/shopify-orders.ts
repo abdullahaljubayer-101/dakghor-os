@@ -4,7 +4,7 @@ import type { ShopifyCredentials } from "@/lib/dal"
 
 import { customerGid, nameParts } from "./shopify-customers"
 import type { CodeResult } from "./shopify-discounts"
-import { graphql, orderGid, setFulfillmentStage, ShopifyError, SOURCE_TAGS, userErrors } from "./shopify"
+import { graphql, NO_CITY, orderGid, setFulfillmentStage, ShopifyError, SOURCE_TAGS, userErrors } from "./shopify"
 
 // Making orders in Shopify, and changing ones that already came in.
 
@@ -341,7 +341,7 @@ function shippingAddress(c: OrderCustomer) {
     phone: c.phone,
     address1: c.address,
     address2: "",
-    city: c.city,
+    city: c.city || NO_CITY,
     zip: "",
     countryCode: "BD",
   }

@@ -101,6 +101,9 @@ export async function getShopName(creds: ShopifyCredentials): Promise<string> {
 /** Tags on orders made in DakghorOS. */
 export const SOURCE_TAGS = { chat: "Chat order", phone: "Phone order" } as const
 
+/** Shopify refuses an address without a city, so this stands for "no city". */
+export const NO_CITY = "-"
+
 /** On orders from before Shopify that DakghorOS put there. DakghorOS has them already. */
 export const OLD_ORDER_TAG = "Old order"
 
@@ -292,7 +295,7 @@ function toFetchedOrder(n: ShopifyOrderNode): FetchedOrder {
     customerName: (ship?.name || n.billingAddress?.name || "").trim(),
     phone: (ship?.phone || n.billingAddress?.phone || n.phone || "").trim(),
     address: [ship?.address1, ship?.address2].filter(Boolean).join(", ").trim(),
-    city: [ship?.city, ship?.zip].filter(Boolean).join(" ").trim(),
+    city: [ship?.city === NO_CITY ? "" : ship?.city, ship?.zip].filter(Boolean).join(" ").trim(),
     // Free delivery in Shopify (e.g. orders of Tk 1000+) becomes DakghorOS's "Free Delivery" option.
     shippingTitle: n.shippingLine ? (deliveryCharge(n) === 0 ? FREE_DELIVERY : n.shippingLine.title) : null,
     deliveryCharge: deliveryCharge(n),
