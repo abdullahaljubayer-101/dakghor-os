@@ -10,7 +10,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
-import { formatTaka, normalizeBdPhone } from "@/lib/orders"
+import type { AbandonedCheckout } from "@/lib/integrations/shopify-checkouts"
+import { productName } from "@/lib/inventory"
+import { DELIVERY_OPTIONS, formatTaka, normalizeBdPhone, usualDelivery } from "@/lib/orders"
 
 import { CodeSelect } from "../code-select"
 import { CustomerFields } from "../customer-fields"
@@ -31,6 +33,8 @@ const CODE_DEBOUNCE_MS = 400
 interface Props {
   products: SellProduct[]
   codes: Promise<LoadedCodes>
+  /** The abandoned cart this order is made from. */
+  cart?: (AbandonedCheckout & { code: string | null }) | null
 }
 
 /**
@@ -39,15 +43,23 @@ interface Props {
  */
 export function NewOrderForm(props: Props) {
   const [round, setRound] = useState(0)
-  return <OrderForm key={round} {...props} onDone={() => setRound((n) => n + 1)} />
+  // The cart only fills the first form: the next order is a new customer.
+  return <OrderForm key={round} {...props} cart={round ? null : props.cart} onDone={() => setRound((n) => n + 1)} />
 }
 
-function OrderForm({ products, codes, onDone }: Props & { onDone: () => void }) {
+function OrderForm({ products, codes, cart, onDone }: Props & { onDone: () => void }) {
   const router = useRouter()
-  const [source, setSource] = useState<"chat" | "phone">("chat")
-  const [customer, setCustomer] = useState<CustomerInput>({ name: "", phone: "", email: "", address: "", city: "", note: "" })
-  const [lines, setLines] = useState<DraftLine[]>([])
-  const [price, setPrice] = useState<PriceDraft>({ delivery: "Inside Dhaka", discount: "" })
+  const [source, setSource] = useState<"chat" | "phone">(cart ? "phone" : "chat")
+  const [customer, setCustomer] = useState<CustomerInput>({
+    name: cart?.name ?? "",
+    phone: cart?.phone ?? "",
+    email: cart?.email ?? "",
+    address: cart?.address ?? "",
+    city: cart?.city ?? "",
+    note: "",
+  })
+  const [lines, setLines] = useState<DraftLine[]>(() => cartLines(cart, products))
+  const [price, setPrice] = useState<PriceDraft>({ delivery: cart ? cartDelivery(cart) : "Inside Dhaka", discount: "" })
   const [bkash, setBkash] = useState("")
   const [pending, start] = useTransition()
 
@@ -68,7 +80,7 @@ function OrderForm({ products, codes, onDone }: Props & { onDone: () => void }) 
   const earlier = known && known.phone === phone ? known.customer : null
 
   // What the discount code takes off. Shopify works it out again whenever the products or the delivery change.
-  const [code, setCode] = useState<string | null>(null)
+  const [code, setCode] = useState(cart?.code ?? null)
   const [attempt, setAttempt] = useState(0)
   const [priced, setPriced] = useState<{ key: string; result: CodePrice } | null>(null)
   const added = lines.filter((l) => lineQuantity(l) > 0).map((l) => ({ productId: l.productId!, quantity: lineQuantity(l) }))
@@ -97,6 +109,8 @@ function OrderForm({ products, codes, onDone }: Props & { onDone: () => void }) 
   const paid = Math.max(0, Number(bkash) || 0)
   const valid = linesValid(lines) && !pricing && codeResult?.ok !== false && total >= 0 && discount <= max && paid <= total
 
+  const missing = cart ? cart.items.filter((i) => !cartProduct(i, products)).map((i) => i.name) : []
+
   function save(event: React.FormEvent) {
     event.preventDefault()
     start(async () => {
@@ -120,6 +134,12 @@ function OrderForm({ products, codes, onDone }: Props & { onDone: () => void }) 
 
   return (
     <form onSubmit={save} className="grid grid-cols-[minmax(0,1fr)] gap-4">
+      {cart && (
+        <p className="rounded-lg border bg-muted/30 px-3 py-2 text-sm">
+          Filled in from the abandoned cart. Check it with the customer first, the delivery too.
+          {missing.length > 0 && ` Not added, because it isn't for sale or in stock any more: ${missing.join(", ")}.`}
+        </p>
+      )}
       <Card>
         <CardHeader>
           <CardTitle>Customer</CardTitle>
@@ -229,4 +249,24 @@ function OrderForm({ products, codes, onDone }: Props & { onDone: () => void }) 
       </div>
     </form>
   )
+}
+
+const cartProduct = (item: AbandonedCheckout["items"][number], products: SellProduct[]) =>
+  products.find((p) => p.shopify_variant_id === item.variantId && p.stock > 0)
+
+/** The cart's products that can still be sold, at today's price and at most what is in stock. */
+function cartLines(cart: Props["cart"], products: SellProduct[]): DraftLine[] {
+  const lines = new Map<string, DraftLine>()
+  for (const item of cart?.items ?? []) {
+    const p = cartProduct(item, products)
+    if (!p) continue
+    const quantity = String(Math.min(item.quantity + Number(lines.get(p.id)?.quantity ?? 0), p.stock))
+    lines.set(p.id, { key: p.id, productId: p.id, variantId: p.shopify_variant_id, name: productName(p), image: p.image_url, unitPrice: p.price, quantity, max: p.stock })
+  }
+  return [...lines.values()]
+}
+
+function cartDelivery(cart: AbandonedCheckout) {
+  const charge = usualDelivery({ delivery_charge: 0, usual_delivery: null, address: cart.address, city: cart.city })
+  return (DELIVERY_OPTIONS.find((o) => o.charge === charge) ?? DELIVERY_OPTIONS[0]).title
 }
