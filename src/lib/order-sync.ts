@@ -15,6 +15,7 @@ import { recordBkashRefund } from "@/lib/integrations/shopify-orders"
 import { getBalance, getDeliveryStatus, SteadfastAuthError, SteadfastError } from "@/lib/integrations/steadfast"
 import { refreshOrders } from "@/lib/order-refresh"
 import { deliveryKept, formatTaka, isPaid, orderLabel, orderStatusFromSteadfast, wasSent } from "@/lib/orders"
+import { sendOrderMoney } from "@/lib/order-money"
 import { syncPayouts } from "@/lib/payouts"
 import { recordOrderStock } from "@/lib/stock"
 
@@ -298,6 +299,12 @@ async function sync(ctx: BusinessContext, earlierRejections: string[]): Promise<
     } catch (e) {
       problems.push(`Payments: ${errorMessage(e)}`)
     }
+  }
+
+  try {
+    await sendOrderMoney(ctx, shopCreds, await token())
+  } catch (e) {
+    problems.push(`Courier fees and profit in Shopify: ${errorMessage(e)}`)
   }
 
   const checked = all.length - counts.unchecked

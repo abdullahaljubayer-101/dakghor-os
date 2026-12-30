@@ -201,6 +201,7 @@ export type Database = {
           refunded: number
           refund_asked: number
           refund_replaced: number
+          shopify_money: Json | null
           deleted_in_shopify_at: string | null
           changing_until: string | null
           address: string
@@ -250,6 +251,7 @@ export type Database = {
           refunded?: number
           refund_asked?: number
           refund_replaced?: number
+          shopify_money?: Json | null
           deleted_in_shopify_at?: string | null
           changing_until?: string | null
           address?: string
@@ -299,6 +301,7 @@ export type Database = {
           refunded?: number
           refund_asked?: number
           refund_replaced?: number
+          shopify_money?: Json | null
           deleted_in_shopify_at?: string | null
           changing_until?: string | null
           address?: string
@@ -628,6 +631,16 @@ export type Database = {
       }
     }
     Views: {
+      order_money_to_send: {
+        Row: {
+          order_id: string
+          business_id: string
+          shopify_order_id: number
+          sent: Json | null
+          wanted: Json | null
+        }
+        Relationships: []
+      }
       order_money: {
         Row: {
           order_id: string
