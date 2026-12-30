@@ -251,6 +251,10 @@ export interface OrderHistory {
   status?: string
   collected?: number
   fee?: number
+  /** Its number before it went into Shopify and got a new one there. */
+  number?: string
+  /** Its products or their prices weren't written down, so they were worked out from the total. */
+  estimated?: boolean
   /** The order's number on the old website, when that was a different one. */
   website?: string
   /** Parcels booked for this order that were cancelled before the one that was sent. */

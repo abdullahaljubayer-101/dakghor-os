@@ -7,9 +7,12 @@ import { fetchOrder, fetchOrdersSince, type FetchedOrder } from "@/lib/integrati
 import { normalizeBdPhone } from "@/lib/orders"
 import { recordOrderStock } from "@/lib/stock"
 
-/** Adds Shopify orders DakghorOS doesn't have yet. Ones it has are left untouched (their statuses are yours). */
+/**
+ * Adds Shopify orders DakghorOS doesn't have yet. Ones it has are left untouched (their statuses are yours), and so
+ * are orders from before Shopify: those went from here to Shopify.
+ */
 async function addOrders(ctx: BusinessContext, orders: FetchedOrder[]): Promise<{ id: string; order_status: OrderStatus }[]> {
-  const rows = orders.map((o) => ({
+  const rows = orders.filter((o) => !o.isOld).map((o) => ({
     business_id: ctx.business.id,
     shopify_order_id: o.shopifyOrderId,
     order_number: o.orderNumber,
@@ -33,6 +36,7 @@ async function addOrders(ctx: BusinessContext, orders: FetchedOrder[]): Promise<
     source: o.source,
     order_status: (o.cancelled ? "cancelled" : (o.orderStatus ?? "pending")) as OrderStatus,
   }))
+  if (!rows.length) return []
   const { data, error } = await ctx.supabase
     .from("orders")
     .upsert(rows, { onConflict: "business_id,shopify_order_id", ignoreDuplicates: true })

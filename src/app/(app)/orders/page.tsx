@@ -42,7 +42,7 @@ async function OrdersContent({ searchParams }: { searchParams: PageProps<"/order
     if (which !== "all") next = next.in("source", which === "old" ? OLD_SOURCES : LIVE_SOURCES)
     if (status) next = next.eq("order_status", status)
     if (payment) next = next.eq("payment_status", payment)
-    if (term) next = next.or(`order_number.ilike.*${term}*,customer_name.ilike.*${term}*,phone.ilike.*${term}*`)
+    if (term) next = next.or(`order_number.ilike.*${term}*,customer_name.ilike.*${term}*,phone.ilike.*${term}*,history->>number.ilike.*${term}*`)
     return next
   }
 

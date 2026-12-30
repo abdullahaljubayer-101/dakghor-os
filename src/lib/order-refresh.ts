@@ -6,7 +6,7 @@ import type { Database, Json, OrderRow } from "@/lib/database.types"
 import { eachLimit } from "@/lib/each-limit"
 import { allOrderIds, changedOrderIds, fetchOrders, wasRestocked, type FetchedOrder } from "@/lib/integrations/shopify"
 import { itemChanges, recordOrderEdit } from "@/lib/stock"
-import { formatTaka, isPaid, keepBooked, LIVE_SOURCES, normalizeBdPhone, orderItems, orderLabel, paymentLabel, type OrderItem } from "@/lib/orders"
+import { formatTaka, isOldOrder, isPaid, keepBooked, LIVE_SOURCES, normalizeBdPhone, orderItems, orderLabel, paymentLabel, type OrderItem } from "@/lib/orders"
 
 type OrderUpdate = Database["public"]["Tables"]["orders"]["Update"]
 
@@ -22,6 +22,27 @@ function refundedMore(order: OrderRow, shop: FetchedOrder, paid = Number(order.b
   const cameIn = order.order_status === "complete" && order.payment_status !== "unpaid" ? total : paid
   const more = round(cameIn - shop.netPaid - Number(order.refunded) - Number(order.refund_replaced))
   return more > 0.1 ? more : 0
+}
+
+/** Name, phone, address, email, note and customer account, where Shopify says something else. */
+function detailsFrom(order: OrderRow, shop: FetchedOrder): { update: OrderUpdate; what: string[] } {
+  const update: OrderUpdate = {}
+  const what: string[] = []
+  const contact = {
+    customer_name: shop.customerName,
+    phone: normalizeBdPhone(shop.phone) ?? shop.phone,
+    address: shop.address,
+    city: shop.city,
+  }
+  const moved = (Object.keys(contact) as (keyof typeof contact)[]).filter((k) => contact[k] && contact[k] !== order[k])
+  for (const k of moved) update[k] = contact[k]
+  // Unlike the address, these two can be emptied.
+  if ((shop.email ?? "") !== (order.email?.trim() ?? "")) update.email = shop.email
+  if ((shop.customerNote ?? "") !== (order.customer_note?.trim() ?? "")) update.customer_note = shop.customerNote
+  if (moved.length || "email" in update) what.push("customer details changed")
+  if ("customer_note" in update) what.push("note changed")
+  if (shop.customerId !== order.shopify_customer_id) update.shopify_customer_id = shop.customerId
+  return { update, what }
 }
 
 /** What was changed in Shopify itself since the order came in, or null when both are the same. */
@@ -108,21 +129,9 @@ function changesFrom(order: OrderRow, shop: FetchedOrder): { update: OrderUpdate
     what.push(`now ${orderLabel(shop.orderStatus)}`)
   }
 
-  const contact = {
-    customer_name: shop.customerName,
-    phone: normalizeBdPhone(shop.phone) ?? shop.phone,
-    address: shop.address,
-    city: shop.city,
-  }
-  const moved = (Object.keys(contact) as (keyof typeof contact)[]).filter((k) => contact[k] && contact[k] !== order[k])
-  for (const k of moved) update[k] = contact[k]
-  // Unlike the address, these two can be emptied.
-  if ((shop.email ?? "") !== (order.email?.trim() ?? "")) update.email = shop.email
-  if ((shop.customerNote ?? "") !== (order.customer_note?.trim() ?? "")) update.customer_note = shop.customerNote
-  if (moved.length || "email" in update) what.push("customer details changed")
-  if ("customer_note" in update) what.push("note changed")
-
-  if (shop.customerId !== order.shopify_customer_id) update.shopify_customer_id = shop.customerId
+  const details = detailsFrom(order, shop)
+  Object.assign(update, details.update)
+  what.push(...details.what)
 
   if (!Object.keys(update).length) return null
   // Steadfast was told the old details, so the order says what to change there.
@@ -187,18 +196,19 @@ const MAX_MISSING = 5
 /** Orders changed in Shopify in the last days, finished ones too, and orders deleted there. For the nightly check. */
 export async function refreshFinishedOrders(ctx: BusinessContext, creds: ShopifyCredentials): Promise<string[]> {
   const known: number[] = []
+  const live = new Set<number>()
   for (let from = 0; ; from += 1000) {
     const { data, error } = await ctx.supabase
       .from("orders")
-      .select("shopify_order_id")
+      .select("shopify_order_id, source")
       .eq("business_id", ctx.business.id)
-      .in("source", LIVE_SOURCES)
       .not("shopify_order_id", "is", null)
       .is("deleted_in_shopify_at", null)
       .order("id")
       .range(from, from + 999)
     if (error) throw error
     known.push(...data.map((o) => o.shopify_order_id!))
+    for (const o of data) if (!isOldOrder(o)) live.add(o.shopify_order_id!)
     if (data.length < 1000) break
   }
   const inShopify = await allOrderIds(creds, known.length)
@@ -206,8 +216,7 @@ export async function refreshFinishedOrders(ctx: BusinessContext, creds: Shopify
   const missing = there ? known.filter((id) => !there.has(id)) : []
   if (missing.length > MAX_MISSING) throw new Error(`Shopify doesn't show ${missing.length} orders DakghorOS has. Nothing was removed.`)
 
-  const mine = new Set(known)
-  const recent = (await changedOrderIds(creds, new Date(Date.now() - 3 * 24 * 60 * 60 * 1000))).filter((id) => mine.has(id))
+  const recent = (await changedOrderIds(creds, new Date(Date.now() - 3 * 24 * 60 * 60 * 1000))).filter((id) => live.has(id))
   const ids = [...new Set([...recent, ...missing])]
   const changed: string[] = []
   for (let i = 0; i < ids.length; i += 100) changed.push(...(await refreshOrders(ctx, creds, { shopifyIds: ids.slice(i, i + 100) })))
@@ -231,11 +240,10 @@ export async function refreshOrders(
     .from("orders")
     .select("*")
     .eq("business_id", ctx.business.id)
-    .in("source", LIVE_SOURCES)
     .not("shopify_order_id", "is", null)
     .or(`changing_until.is.null,changing_until.lt.${new Date().toISOString()}`)
   if (ids) query = query.in("id", ids)
-  query = shopifyIds ? query.in("shopify_order_id", shopifyIds) : query.in("order_status", [...OPEN])
+  query = shopifyIds ? query.in("shopify_order_id", shopifyIds) : query.in("source", LIVE_SOURCES).in("order_status", [...OPEN])
   const { data: orders, error } = await query.order("shopify_created_at", { ascending: false }).limit(1000)
   if (error) throw error
   if (!orders.length) return []
@@ -252,11 +260,16 @@ export async function refreshOrders(
       return void (line && changed.push(line))
     }
     if (paidOnly) {
+      if (isOldOrder(order)) return
       if (shop.cancelled || order.order_status === "cancelled" || !isPaid(shop.paymentStatus)) return
       if (Math.abs(shop.total - Number(order.total_amount)) > 0.1) return
     }
     let found: ReturnType<typeof changesFrom>
-    if (shop.cancelled && order.order_status !== "cancelled") {
+    if (isOldOrder(order)) {
+      // Finished long ago, so only who it was for can still change.
+      found = detailsFrom(order, shop)
+      if (!Object.keys(found.update).length) return
+    } else if (shop.cancelled && order.order_status !== "cancelled") {
       const update = await cancelledFrom(creds, order, shop)
       found = update && { update, what: ["cancelled in Shopify"] }
     } else found = changesFrom(order, shop)

@@ -28,6 +28,9 @@ export function OldOrderAmounts({ order }: { order: OrderRow }) {
           {discount > 0 && <Row label="Discount" value={`− ${formatTaka(discount)}`} />}
         </>
       )}
+      {orderHistory(order).estimated && (
+        <p className="text-xs text-muted-foreground">The prices were not written down. They were worked out from the total.</p>
+      )}
       <Row label="Order total" value={formatTaka(total)} strong />
       {paid > 0 && <Row label="Paid before delivery" value={formatTaka(paid)} />}
     </dl>
@@ -46,6 +49,7 @@ export function OldOrderDelivery({ order }: { order: OrderRow }) {
       </CardHeader>
       <CardContent className="grid gap-3 text-sm">
         <Info label="Status" value={h.status} />
+        {h.number && <Info label="Old order number" value={h.number} />}
         {h.consignment && <Info label="Consignment ID" value={<span className="font-mono">{h.consignment}</span>} />}
         {order.delivered_at && <Info label="Delivered" value={dateFmt.format(new Date(order.delivered_at))} />}
         {h.collected !== undefined && <Info label="Collected by the rider" value={formatTaka(h.collected)} />}

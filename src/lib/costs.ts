@@ -3,13 +3,14 @@ import "server-only"
 import type { BusinessContext, ShopifyCredentials } from "@/lib/dal"
 import { eachLimit } from "@/lib/each-limit"
 import { fetchProductCosts, getAccessToken } from "@/lib/integrations/shopify"
+import { LIVE_SOURCES } from "@/lib/orders"
 
 const BATCH = 25
 
 /**
  * Saves what the products in each order cost, once. A later price change in Shopify doesn't touch orders that
  * already have their cost, so old profits stay as they were. Orders with a product that has no cost are tried
- * again next time. Pass one Shopify order ID to do just that order.
+ * again next time. Old orders are left out: today's cost isn't what their products cost then. Pass one Shopify order ID to do just that order.
  */
 export async function saveProductCosts(
   ctx: BusinessContext,
@@ -22,6 +23,7 @@ export async function saveProductCosts(
       .from("orders")
       .select("id, shopify_order_id")
       .eq("business_id", ctx.business.id)
+      .in("source", LIVE_SOURCES)
       .is("product_cost", null)
       .neq("order_status", "cancelled")
       .not("shopify_order_id", "is", null)

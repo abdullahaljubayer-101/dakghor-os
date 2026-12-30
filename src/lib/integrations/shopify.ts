@@ -101,6 +101,9 @@ export async function getShopName(creds: ShopifyCredentials): Promise<string> {
 /** Tags on orders made in DakghorOS. */
 export const SOURCE_TAGS = { chat: "Chat order", phone: "Phone order" } as const
 
+/** On orders from before Shopify that DakghorOS put there. DakghorOS has them already. */
+export const OLD_ORDER_TAG = "Old order"
+
 const ORDER_FIELDS = /* GraphQL */ `
   fragment OrderFields on Order {
     legacyResourceId
@@ -216,6 +219,8 @@ export interface FetchedOrder {
   bkashPaid: number
   /** Orders made in DakghorOS carry a tag that says where they came from. */
   source: "shopify" | "chat" | "phone"
+  /** From before Shopify, put there by DakghorOS. */
+  isOld: boolean
   /** The Shopify customer the order belongs to. The name below is the one of the delivery address. */
   customerId: number | null
   customerName: string
@@ -281,6 +286,7 @@ function toFetchedOrder(n: ShopifyOrderNode): FetchedOrder {
         ? Number(n.totalReceivedSet.shopMoney.amount)
         : 0,
     source: n.tags.includes(SOURCE_TAGS.chat) ? "chat" : n.tags.includes(SOURCE_TAGS.phone) ? "phone" : "shopify",
+    isOld: n.tags.includes(OLD_ORDER_TAG),
     customerId: n.customer ? Number(n.customer.legacyResourceId) : null,
     // The parcel goes to the person in the address, who can have another name than the customer.
     customerName: (ship?.name || n.billingAddress?.name || "").trim(),
