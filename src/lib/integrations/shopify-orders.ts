@@ -2,7 +2,7 @@ import "server-only"
 
 import type { ShopifyCredentials } from "@/lib/dal"
 
-import { customerGid, fullPhone, nameParts } from "./shopify-customers"
+import { customerGid, nameParts } from "./shopify-customers"
 import type { CodeResult } from "./shopify-discounts"
 import { graphql, orderGid, setFulfillmentStage, ShopifyError, SOURCE_TAGS, userErrors } from "./shopify"
 
@@ -347,14 +347,13 @@ function shippingAddress(c: OrderCustomer) {
   }
 }
 
-/** The code the way Shopify stores it on website orders too: a percentage, a fixed amount or free delivery. */
-function orderDiscount({ code, itemsOff, percent }: CodeResult) {
-  if (itemsOff <= 0) return { freeShippingDiscountCode: { code } }
-  if (percent !== null) return { itemPercentageDiscountCode: { code, percentage: percent } }
-  return { itemFixedDiscountCode: { code, amountSet: { shopMoney: money(itemsOff) } } }
-}
+const DUE_ON_FULFILLMENT = "gid://shopify/PaymentTermsTemplate/9"
 
-/** Creates the order, takes its products out of stock, and returns its Shopify ID. `email` sends the confirmation. */
+/**
+ * Creates the order, takes its products out of stock, and returns its Shopify ID. It is made as a draft first: the
+ * products of an order an app makes in one go can't be edited in Shopify's admin, those of a finished draft can.
+ * Shopify emails the confirmation by itself.
+ */
 export async function createOrder(
   creds: ShopifyCredentials,
   token: string,
@@ -363,85 +362,138 @@ export async function createOrder(
     customer: OrderCustomer
     /** From findOrCreateCustomer. Without it Shopify may show the order without a name. */
     customerId: number | null
-    lines: { variantId: number; quantity: number }[]
+    lines: { variantId: number; quantity: number; unitPrice: number }[]
     deliveryTitle: string
     deliveryCharge: number
     code: CodeResult | null
+    discount: number
+    /** The total shown before saving. */
+    expectedTotal: number
   },
-  email: boolean,
 ): Promise<number> {
-  const { customer } = order
+  const { customer, code, expectedTotal } = order
   const address = shippingAddress(customer)
-  const data = await graphql<{
-    orderCreate: { order: { legacyResourceId: string } | null; userErrors: Errors }
-  }>(
-    creds,
-    token,
-    `mutation Create($order: OrderCreateOrderInput!, $options: OrderCreateOptionsInput) {
-      orderCreate(order: $order, options: $options) { order { legacyResourceId } userErrors { message } }
-    }`,
-    {
-      options: { inventoryBehaviour: "DECREMENT_OBEYING_POLICY", sendReceipt: email && Boolean(customer.email) },
-      order: {
-        currency: "BDT",
-        email: customer.email,
-        ...(order.customerId
+
+  /** The products, with `amount` taken off after the code: from the line worth the most first. */
+  function lineItems(amount: number) {
+    let left = amount
+    const share = 1 - (code?.percent ?? 0) / 100
+    const off = new Map<number, number>()
+    for (const l of [...order.lines].sort((a, b) => b.unitPrice * b.quantity - a.unitPrice * a.quantity)) {
+      const part = Math.min(left, l.unitPrice * l.quantity * share)
+      if (part <= 0.004) break
+      off.set(l.variantId, share > 0 ? Math.min(l.unitPrice, round2(part / share / l.quantity)) : 0)
+      left -= part
+    }
+    return order.lines.map((l) => {
+      const each = off.get(l.variantId)
+      return {
+        variantId: `gid://shopify/ProductVariant/${l.variantId}`,
+        quantity: l.quantity,
+        ...(each
           ? {
-              customer: { toAssociate: { id: customerGid(order.customerId) } },
-              ...(customer.email ? {} : { phone: fullPhone(customer.phone) }),
+              appliedDiscount: {
+                title: DAKGHOR_DISCOUNT,
+                description: DAKGHOR_DISCOUNT,
+                valueType: "FIXED_AMOUNT",
+                value: each,
+                amountWithCurrency: money(each * l.quantity),
+              },
             }
           : {}),
-        note: customer.note,
-        tags: [SOURCE_TAGS[order.source]],
-        financialStatus: "PENDING",
-        shippingAddress: address,
-        billingAddress: address,
-        ...(order.code ? { discountCode: orderDiscount(order.code) } : {}),
-        // Without these two, Shopify adds 15% tax on a later edit and can't mark the order "In progress".
-        lineItems: order.lines.map((l) => ({
-          variantId: `gid://shopify/ProductVariant/${l.variantId}`,
-          quantity: l.quantity,
-          taxable: false,
-          requiresShipping: true,
-        })),
-        shippingLines: [
-          {
-            title: order.deliveryTitle,
-            code: order.deliveryTitle,
-            source: "shopify",
-            priceSet: { shopMoney: money(order.deliveryCharge) },
-          },
-        ],
-      },
-    },
-  )
-  userErrors(data.orderCreate.userErrors)
-  if (!data.orderCreate.order) throw new ShopifyError("Shopify did not create the order.")
-  return Number(data.orderCreate.order.legacyResourceId)
-}
+      }
+    })
+  }
+  const input = (amount: number) => ({
+    ...(order.customerId ? { purchasingEntity: { customerId: customerGid(order.customerId) } } : {}),
+    email: customer.email,
+    note: customer.note,
+    tags: [SOURCE_TAGS[order.source]],
+    // The shop charges no tax, and without this Shopify adds 15%.
+    taxExempt: true,
+    acceptAutomaticDiscounts: false,
+    shippingAddress: address,
+    billingAddress: address,
+    lineItems: lineItems(amount),
+    shippingLine: { title: order.deliveryTitle, priceWithCurrency: money(order.deliveryCharge) },
+    ...(code ? { discountCodes: [code.code] } : {}),
+    // Without these the order counts as paid. They come off again below.
+    ...(expectedTotal > 0 ? { paymentTerms: { paymentTermsTemplateId: DUE_ON_FULFILLMENT } } : {}),
+  })
 
-/** The confirmation for an order whose discount was added after creating it: Shopify's own would show the old total. */
-export async function sendConfirmation(
-  creds: ShopifyCredentials,
-  token: string,
-  shopifyOrderId: number,
-  orderNumber: string,
-): Promise<void> {
-  const data = await graphql<{ orderInvoiceSend: { userErrors: Errors } }>(
+  // A code with a limit can take off less once there is a discount too, so aim again until the total is right.
+  let amount = order.discount
+  let total = NaN
+  for (let i = 0; i < 5; i++) {
+    const data = await graphql<{
+      draftOrderCalculate: { calculatedDraftOrder: { totalPriceSet: Money } | null; userErrors: Errors }
+    }>(
+      creds,
+      token,
+      `mutation Price($input: DraftOrderInput!) {
+        draftOrderCalculate(input: $input) { calculatedDraftOrder { totalPriceSet { shopMoney { amount } } } userErrors { message } }
+      }`,
+      { input: input(amount) },
+    )
+    userErrors(data.draftOrderCalculate.userErrors)
+    total = Number(data.draftOrderCalculate.calculatedDraftOrder?.totalPriceSet.shopMoney.amount ?? NaN)
+    if (order.discount === 0 || !(Math.abs(total - expectedTotal) > 0.1)) break
+    amount = Math.max(0, round2(amount + total - expectedTotal))
+  }
+  if (!(Math.abs(total - expectedTotal) <= 0.1)) throw new TotalMismatch(total)
+
+  const made = await graphql<{ draftOrderCreate: { draftOrder: { id: string } | null; userErrors: Errors } }>(
     creds,
     token,
-    `mutation Confirm($id: ID!, $email: EmailInput) { orderInvoiceSend(id: $id, email: $email) { userErrors { message } } }`,
-    {
-      id: orderGid(shopifyOrderId),
-      email: {
-        subject: `Order ${orderNumber} confirmed`,
-        customMessage:
-          "Thank you for your order! We're getting it ready to be shipped, and we will notify you when it has been sent. " +
-          "If you chose cash on delivery, you can pay the rider when it arrives.",
-      },
-    },
+    `mutation Draft($input: DraftOrderInput!) { draftOrderCreate(input: $input) { draftOrder { id } userErrors { message } } }`,
+    { input: input(amount) },
   )
-  userErrors(data.orderInvoiceSend.userErrors)
+  userErrors(made.draftOrderCreate.userErrors)
+  const draftId = made.draftOrderCreate.draftOrder?.id
+  if (!draftId) throw new ShopifyError("Shopify did not create the order.")
+
+  let completed: { legacyResourceId: string; paymentTerms: { id: string } | null } | null | undefined
+  try {
+    const data = await graphql<{
+      draftOrderComplete: { draftOrder: { order: typeof completed } | null; userErrors: Errors }
+    }>(
+      creds,
+      token,
+      `mutation Complete($id: ID!) {
+        draftOrderComplete(id: $id) { draftOrder { order { legacyResourceId paymentTerms { id } } } userErrors { message } }
+      }`,
+      { id: draftId },
+    )
+    userErrors(data.draftOrderComplete.userErrors)
+    completed = data.draftOrderComplete.draftOrder?.order
+    if (!completed) throw new ShopifyError("Shopify did not create the order.")
+  } catch (e) {
+    // It may have become an order although the answer got lost. Shopify never deletes that one with its draft.
+    completed = await orderOfDraft(creds, token, draftId)
+    if (!completed) throw e
+  }
+  if (completed.paymentTerms) {
+    // Cash on delivery, like an order from the website, not an invoice with a due date.
+    await graphql(
+      creds,
+      token,
+      `mutation NoTerms($id: ID!) { paymentTermsDelete(input: { paymentTermsId: $id }) { userErrors { message } } }`,
+      { id: completed.paymentTerms.id },
+    ).catch((e) => console.error("[payment terms]", e))
+  }
+  return Number(completed.legacyResourceId)
+}
+
+/** The order a draft became. A draft that didn't become one is thrown away, so it can't be finished by accident. */
+async function orderOfDraft(creds: ShopifyCredentials, token: string, id: string) {
+  const { draftOrder } = await graphql<{
+    draftOrder: { order: { legacyResourceId: string; paymentTerms: { id: string } | null } | null } | null
+  }>(creds, token, `query Draft($id: ID!) { draftOrder(id: $id) { order { legacyResourceId paymentTerms { id } } } }`, { id })
+  if (draftOrder?.order) return draftOrder.order
+  await graphql(creds, token, `mutation Drop($id: ID!) { draftOrderDelete(input: { id: $id }) { deletedId } }`, { id }).catch((e) =>
+    console.error("[draft]", e),
+  )
+  return null
 }
 
 // ---------- Customer details ----------

@@ -16,7 +16,6 @@ import {
   fetchEditableOrder,
   recordBkashPayment,
   recordBkashRefund,
-  sendConfirmation,
   TotalMismatch,
   updateOrderCustomer,
   withOpenOrder,
@@ -29,7 +28,6 @@ import {
   DELIVERY_OPTIONS,
   deliveryOption,
   formatTaka,
-  FREE_DELIVERY,
   LIVE_SOURCES,
   normalizeBdPhone,
   orderEditable,
@@ -91,13 +89,13 @@ const chargeOf = (delivery: string) => DELIVERY_OPTIONS.find((o) => o.title === 
 /** Products can only be sold when they are in stock, going by Shopify's numbers right now. */
 async function checkStock(ctx: SessionContext, creds: ShopifyCredentials, wanted: { productId?: string; variantId?: number; more: number }[]) {
   const asked = wanted.filter((w) => w.more > 0)
-  if (!asked.length) return new Map<string, number>()
+  if (!asked.length) return new Map<string, { variantId: number; price: number }>()
   const read = async () => {
     const ids = asked.flatMap((w) => w.productId ?? [])
     const variants = asked.flatMap((w) => w.variantId ?? [])
     const query = ctx.supabase
       .from("products")
-      .select("id, shopify_variant_id, inventory_item_id, title, variant_title, stock, status")
+      .select("id, shopify_variant_id, inventory_item_id, title, variant_title, stock, status, price")
       .eq("business_id", ctx.business.id)
     const { data, error } = await query.or(
       [ids.length && `id.in.(${ids.join(",")})`, variants.length && `shopify_variant_id.in.(${variants.join(",")})`].filter(Boolean).join(","),
@@ -123,7 +121,7 @@ async function checkStock(ctx: SessionContext, creds: ShopifyCredentials, wanted
       )
     }
   }
-  return new Map(products.map((p) => [p.id, p.shopify_variant_id]))
+  return new Map(products.map((p) => [p.id, { variantId: p.shopify_variant_id, price: Number(p.price) }]))
 }
 
 /**
@@ -238,7 +236,7 @@ export async function editOrderAction(input: z.input<typeof editSchema>): Promis
     ])
     const change: OrderChange = {
       quantities,
-      added: added.map((a) => ({ variantId: variants.get(a.productId)!, quantity: a.quantity })),
+      added: added.map((a) => ({ variantId: variants.get(a.productId)!.variantId, quantity: a.quantity })),
       deliveryTitle,
       deliveryCharge: charge,
       discount,
@@ -420,7 +418,10 @@ export async function createOrderAction(input: z.input<typeof newOrderSchema>): 
   try {
     const variants = await checkStock(ctx, creds, added.map((a) => ({ productId: a.productId, more: a.quantity })))
     const token = await getAccessToken(creds)
-    const lines = added.map((a) => ({ variantId: variants.get(a.productId)!, quantity: a.quantity }))
+    const lines = added.map((a) => {
+      const { variantId, price } = variants.get(a.productId)!
+      return { variantId, quantity: a.quantity, unitPrice: price }
+    })
     const deliveryCharge = chargeOf(delivery)
     // Worked out again: the code may have ended, or a price changed, since the form was filled in.
     const priced = code ? await calculateCode(creds, token, code, { lines, deliveryTitle: delivery, deliveryCharge }) : null
@@ -435,12 +436,17 @@ export async function createOrderAction(input: z.input<typeof newOrderSchema>): 
     if (owner && !owner.isNew && owner.name.toLowerCase() !== customer.name.toLowerCase()) {
       belongsTo = ` It belongs to your customer ${owner.name || "without a name"}, who has the same email or phone number.`
     }
-    const shopifyId = await createOrder(
-      creds,
-      token,
-      { source, customer, customerId: owner?.id ?? null, lines, deliveryTitle: delivery, deliveryCharge, code: priced },
-      discount === 0,
-    )
+    const shopifyId = await createOrder(creds, token, {
+      source,
+      customer,
+      customerId: owner?.id ?? null,
+      lines,
+      deliveryTitle: delivery,
+      deliveryCharge,
+      code: priced,
+      discount,
+      expectedTotal,
+    })
 
     // Shopify also tells us about the new order; whichever comes first adds it.
     await importShopifyOrder(ctx, creds, shopifyId)
@@ -455,51 +461,26 @@ export async function createOrderAction(input: z.input<typeof newOrderSchema>): 
     order = data
 
     if (discount > 0) {
-      try {
-        // A free delivery code already made the delivery free.
-        const free = Boolean(priced && priced.deliveryOff >= deliveryCharge)
-        const change: OrderChange = {
-          quantities: [],
-          added: [],
-          deliveryTitle: free ? FREE_DELIVERY : delivery,
-          deliveryCharge: free ? 0 : deliveryCharge,
+      // Shopify only knows one kind of discount; here the part you gave is kept apart from the code.
+      const { error } = await ctx.supabase
+        .from("orders")
+        .update({
           discount,
-          expectedTotal,
-        }
-        const made = order
-        await whileChanging(ctx, made.id, async () =>
-          saveEdit(ctx, creds, made, change, await editOrder(creds, token, shopifyId, change, false)),
-        )
-        order = (await loadOrder(ctx, order.id))!
-      } catch (e) {
-        problems.push(`The discount was not added: ${e instanceof TotalMismatch ? e.message : errorMessage(e)}`)
-      }
+          shopify_discount: Math.max(0, Math.round((Number(order.shopify_discount) - discount) * 100) / 100),
+          total_amount: expectedTotal,
+        })
+        .eq("id", order.id)
+      if (error) throw error
+      order = (await loadOrder(ctx, order.id))!
     }
-    const total = Number(order.total_amount)
-    const paid = Math.min(bkashPaid, total)
-    const made = order
-    const pay = async () => {
-      if (paid <= 0) return
-      await takePayment(ctx, creds, token, made, paid).catch((e) =>
+    const paid = Math.min(bkashPaid, Number(order.total_amount))
+    if (paid > 0) {
+      await takePayment(ctx, creds, token, order, paid).catch((e) =>
         problems.push(`The bKash payment was not saved: ${errorMessage(e)}`),
       )
     }
-    const confirm = async () => {
-      if (discount === 0 || !customer.email) return // Shopify already sent it, or there is nobody to send it to.
-      if (total === 0) return void problems.push("Shopify sends no confirmation email for a Tk 0 order.")
-      await sendConfirmation(creds, token, shopifyId, made.order_number).catch((e) =>
-        problems.push(`The confirmation email was not sent: ${errorMessage(e)}`),
-      )
-    }
-    // The email says what is left to pay, but Shopify refuses to send it once nothing is.
-    if (paid < total) {
-      await pay()
-      await confirm()
-    } else {
-      await confirm()
-      await pay()
-    }
   } catch (e) {
+    if (e instanceof TotalMismatch) return fail(`Shopify makes the total ${formatTaka(e.total)}. Nothing was made. Change the discount and try again.`)
     if (!order) return fail(errorMessage(e))
     problems.push(errorMessage(e))
   }
