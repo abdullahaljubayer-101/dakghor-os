@@ -1,6 +1,7 @@
 import "server-only"
 
 import type { ShopifyCredentials } from "@/lib/dal"
+import { thumb } from "@/lib/inventory"
 import { normalizeBdPhone } from "@/lib/orders"
 
 import { graphql, NO_CITY } from "./shopify"
@@ -78,7 +79,8 @@ function toCheckout(c: CheckoutNode): AbandonedCheckout {
   return {
     id: Number(c.id.split("/").pop()),
     createdAt: c.createdAt,
-    name: address?.name || (c.customer?.displayName !== email ? c.customer?.displayName : "") || "",
+    // Shopify shows the phone number or email of a customer without a name.
+    name: address?.name || (/@|^[+\d\s()-]+$/.test(c.customer?.displayName ?? "") ? "" : c.customer?.displayName) || "",
     phone: normalizeBdPhone(phone) ?? phone,
     email,
     address: [address?.address1, address?.address2].filter(Boolean).join(", "),
@@ -88,7 +90,7 @@ function toCheckout(c: CheckoutNode): AbandonedCheckout {
       variantId: l.variant ? Number(l.variant.legacyResourceId) : null,
       name: [l.title, l.variantTitle !== "Default Title" && l.variantTitle].filter(Boolean).join(" - "),
       quantity: l.quantity,
-      image: l.image?.url ?? null,
+      image: l.image && thumb(l.image.url),
       total: Number(l.discountedTotalPriceSet.shopMoney.amount),
     })),
     codes: c.discountCodes,
