@@ -83,7 +83,6 @@ async function Customers({ searchParams }: { searchParams: PageProps<"/customers
         />
       </section>
       <CustomersView
-        key={`${show}|${sort}|${page}|${q}`}
         customers={customers ?? []}
         total={count ?? 0}
         page={page}

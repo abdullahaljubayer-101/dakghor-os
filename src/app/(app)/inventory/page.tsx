@@ -108,7 +108,6 @@ async function Products({ searchParams }: { searchParams: PageProps<"/inventory"
         />
       </section>
       <ProductsView
-        key={`${show}|${type}|${sort}|${page}|${q}`}
         products={products ?? []}
         total={count ?? 0}
         page={page}

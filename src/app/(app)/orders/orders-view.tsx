@@ -8,23 +8,22 @@ import {
   PhoneIcon,
   PlusIcon,
   RefreshCwIcon,
-  SearchIcon,
   SendIcon,
   XIcon,
 } from "lucide-react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
-import { useEffect, useMemo, useRef, useState, useTransition } from "react"
+import { useMemo, useState, useTransition } from "react"
 import { toast } from "sonner"
 
 import { showResult } from "@/components/action-result"
 import { CopyButton } from "@/components/copy-button"
 import { ConnectPrinterButton } from "@/components/printer/printer-buttons"
+import { SearchBox } from "@/components/search-box"
 import { OrderStatusBadge, PaymentStatusBadge } from "@/components/status-badges"
 import { NO_CHANGE, StatusSelect } from "@/components/status-select"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import type { OrderRow, OrderStatus, PaymentStatus } from "@/lib/database.types"
@@ -44,9 +43,6 @@ const AGES = [
 ]
 
 type Busy = "fetch" | "sync" | "send" | "update" | null
-
-/** How long typing must pause before the search runs. */
-const SEARCH_DEBOUNCE_MS = 400
 
 /** Info toast shown while a long action runs. */
 const NOTICES: Partial<Record<Exclude<Busy, null> | "fetchAll", { title: string; description: string }>> = {
@@ -159,28 +155,6 @@ export function OrdersView({
   }
   const loadingNav = (target: string) => navPending && navTarget === target
 
-  // Search as you type: wait until typing stops for a moment so the server isn't asked on every key.
-  const [search, setSearch] = useState(q)
-  const lastQ = useRef(q)
-  useEffect(() => {
-    // Keep the box in step when the URL changes some other way (back button, clearing filters).
-    if (q !== lastQ.current) {
-      lastQ.current = q
-      setSearch(q)
-    }
-  }, [q])
-  useEffect(() => {
-    const term = search.trim()
-    if (term === lastQ.current) return
-    const timer = setTimeout(() => {
-      lastQ.current = term
-      navigate("search", { q: term, page: 1 })
-    }, SEARCH_DEBOUNCE_MS)
-    return () => clearTimeout(timer)
-    // navigate changes every render; only the typed text should restart the timer.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search])
-
   const pages = Math.max(1, Math.ceil(total / pageSize))
   const hasSelection = selectedIds.length > 0
 
@@ -254,21 +228,14 @@ export function OrdersView({
 
       {/* Filters */}
       <div className="grid gap-2 sm:flex sm:items-center">
-        <div className="relative w-full sm:flex-1">
-          {loadingNav("search") ? (
-            <Loader2Icon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />
-          ) : (
-            <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          )}
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search order ID, name or phone"
-            aria-label="Search orders"
-            className="h-9 pl-8"
-            type="search"
-          />
-        </div>
+        <SearchBox
+          value={q}
+          onSearch={(term) => navigate("search", { q: term, page: 1 })}
+          loading={loadingNav("search")}
+          label="Search orders"
+          placeholder="Search order ID, name or phone"
+          className="w-full sm:flex-1"
+        />
         <div className="grid grid-cols-2 gap-2 sm:flex">
           <FilterSelect
             label="New or old orders"

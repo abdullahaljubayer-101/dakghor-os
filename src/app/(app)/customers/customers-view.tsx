@@ -1,14 +1,14 @@
 "use client"
 
-import { Loader2Icon, RefreshCwIcon, SearchIcon } from "lucide-react"
+import { Loader2Icon, RefreshCwIcon } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useState, useTransition } from "react"
+import { useTransition } from "react"
 
 import { showResult } from "@/components/action-result"
 import { CopyButton } from "@/components/copy-button"
+import { SearchBox } from "@/components/search-box"
 import { Button, buttonVariants } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import type { CustomerListRow } from "@/lib/database.types"
@@ -60,7 +60,6 @@ export function CustomersView({
   filters: Filters
 }) {
   const router = useRouter()
-  const [q, setQ] = useState(filters.q)
   const [loading, startLoading] = useTransition()
   const href = (change: Partial<Filters & { page: string }>) =>
     `/customers?${new URLSearchParams(Object.entries({ ...filters, ...change }).filter(([, v]) => v))}`
@@ -69,25 +68,16 @@ export function CustomersView({
   return (
     <section className="grid grid-cols-[minmax(0,1fr)] gap-3" aria-busy={loading}>
       <div className="flex flex-wrap items-center gap-2">
-        <form
-          className="relative min-w-48 flex-1"
-          onSubmit={(e) => {
-            e.preventDefault()
-            go({ q: q.trim() })
-          }}
-        >
-          <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search by name, phone or email"
-            aria-label="Search customers"
-            className="pl-8"
-          />
-        </form>
+        <SearchBox
+          value={filters.q}
+          onSearch={(q) => go({ q })}
+          loading={loading}
+          label="Search customers"
+          placeholder="Search by name, phone or email"
+          className="min-w-48 flex-1"
+        />
         <Pick label="Show" items={SHOW} value={filters.show} onChange={(show) => go({ show })} />
         <Pick label="Sort" items={SORT} value={filters.sort} onChange={(sort) => go({ sort })} />
-        {loading && <Loader2Icon className="size-4 animate-spin text-muted-foreground" />}
       </div>
 
       <div className="overflow-hidden rounded-xl border bg-background">
