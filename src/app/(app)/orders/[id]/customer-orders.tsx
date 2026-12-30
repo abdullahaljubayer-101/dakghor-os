@@ -3,18 +3,17 @@ import Link from "next/link"
 import { OrderStatusBadge } from "@/components/status-badges"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { requireBusiness } from "@/lib/dal"
-import { formatTaka, OLD_SOURCES } from "@/lib/orders"
+import { formatTaka } from "@/lib/orders"
 
 const dateFmt = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "Asia/Dhaka" })
 
-/** Orders of the same Shopify customer, or with the same phone number or email. Old orders have no Shopify customer. */
+/** Orders of the same Shopify customer, or with the same phone number or email. */
 export async function CustomerOrders({
   title,
   customerId,
   phone,
   email,
   exceptId,
-  oldOnly = false,
   limit = 10,
 }: {
   title: string
@@ -22,7 +21,6 @@ export async function CustomerOrders({
   phone?: string | null
   email?: string | null
   exceptId?: string
-  oldOnly?: boolean
   limit?: number
 }) {
   const same = [
@@ -35,7 +33,6 @@ export async function CustomerOrders({
   const find = (columns: string, head = false) => {
     let query = supabase.from("orders").select(columns, { count: "exact", head }).eq("business_id", business.id).or(same.join())
     if (exceptId) query = query.neq("id", exceptId)
-    if (oldOnly) query = query.in("source", OLD_SOURCES)
     return query
   }
   const [{ data: orders, count: total }, { count: cancelled }] = await Promise.all([

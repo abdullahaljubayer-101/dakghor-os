@@ -697,6 +697,7 @@ export type Database = {
           cancelled: number
           spent: number
           last_order_at: string | null
+          customer_since: string
         }
         Relationships: []
       }

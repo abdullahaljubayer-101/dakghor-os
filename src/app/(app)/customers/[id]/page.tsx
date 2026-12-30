@@ -96,7 +96,6 @@ async function CustomerDetail({ params }: { params: PageProps<"/customers/[id]">
           </CardContent>
         </Card>
         <CustomerOrders title="Orders" customerId={customer.shopify_customer_id} limit={100} />
-        <CustomerOrders title="Old orders with the same phone or email" phone={customer.phone ?? customer.address_phone} email={customer.email} oldOnly limit={20} />
       </div>
       <Card>
         <CardHeader>
@@ -106,7 +105,7 @@ async function CustomerDetail({ params }: { params: PageProps<"/customers/[id]">
           <Info label="Orders" value={`${customer.orders}${customer.cancelled ? `, ${customer.cancelled} cancelled` : ""}`} />
           <Info label="Spent" value={formatTaka(Number(customer.spent))} />
           <Info label="Last order" value={customer.last_order_at && dateFmt.format(new Date(customer.last_order_at))} />
-          <Info label="Customer since" value={dateFmt.format(new Date(customer.shopify_created_at))} />
+          <Info label="Customer since" value={dateFmt.format(new Date(customer.customer_since))} />
         </CardContent>
       </Card>
     </div>

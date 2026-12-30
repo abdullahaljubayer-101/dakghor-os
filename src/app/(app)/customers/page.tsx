@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "Customers" }
 export const maxDuration = 300
 
 const PAGE_SIZE = 50
-const SORTS = { newest: "shopify_created_at", last: "last_order_at", orders: "orders", spent: "spent" } as const
+const SORTS = { newest: "customer_since", last: "last_order_at", orders: "orders", spent: "spent" } as const
 const SHOW = ["all", "returning", "no-orders", "subscribed"]
 
 export default function CustomersPage({ searchParams }: PageProps<"/customers">) {
