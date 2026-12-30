@@ -38,7 +38,7 @@ async function ProductDetail({ params }: { params: PageProps<"/inventory/product
   if (!product) notFound()
 
   const [options, photos, { data: moves }, { data: open }, { data: numbers }] = await Promise.all([
-    productFormOptions(ctx),
+    productFormOptions(ctx, product.status === "deleted" ? null : product.shopify_product_id),
     loadPhotos(),
     supabase.from("stock_moves").select(MOVE_FIELDS).eq("product_id", id).order("created_at", { ascending: false }).order("id").limit(50),
     supabase
@@ -88,7 +88,7 @@ async function ProductDetail({ params }: { params: PageProps<"/inventory/product
             This product was deleted in Shopify, so it can&apos;t be changed. Its history stays here.
           </p>
         ) : (
-          <ProductForm key={product.updated_at} product={product} photos={photos} {...options} />
+          <ProductForm key={`${product.updated_at}|${options.collections.mine.join()}`} product={product} photos={photos} {...options} />
         )}
         <div className="grid gap-4">
           <StockCard key={product.stock} product={product} waiting={waiting} />

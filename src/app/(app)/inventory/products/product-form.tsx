@@ -6,6 +6,7 @@ import { useRef, useState, useTransition } from "react"
 import { toast } from "sonner"
 
 import { showResult } from "@/components/action-result"
+import { CollectionPicker } from "@/components/collection-picker"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -35,6 +36,7 @@ interface Props {
   photos: { id: string; url: string }[]
   types: string[]
   tags: string[]
+  collections: { all: { id: number; title: string }[]; mine: number[] }
 }
 
 /** Next.js keeps a page you leave as it was, so a new key after adding gives a blank form for the next product. */
@@ -43,12 +45,13 @@ export function ProductForm(props: Props) {
   return <ProductFields key={round} {...props} onAdded={() => setRound((n) => n + 1)} />
 }
 
-function ProductFields({ product, photos: saved, types, tags: knownTags, onAdded }: Props & { onAdded: () => void }) {
+function ProductFields({ product, photos: saved, types, tags: knownTags, collections, onAdded }: Props & { onAdded: () => void }) {
   const router = useRouter()
   const originalText = htmlToText(product?.description ?? "")
   const [title, setTitle] = useState(product?.title ?? "")
   const [type, setType] = useState(product?.product_type ?? "")
   const [tags, setTags] = useState(product?.tags ?? [])
+  const [picked, setPicked] = useState(collections.mine)
   const [tagText, setTagText] = useState("")
   const [description, setDescription] = useState(product ? originalText : "Size: \nPCS: ")
   const [price, setPrice] = useState(product ? String(product.price) : "")
@@ -97,6 +100,10 @@ function ProductFields({ product, photos: saved, types, tags: knownTags, onAdded
         title,
         productType: type,
         tags,
+        collections: {
+          join: picked.filter((id) => !collections.mine.includes(id)),
+          leave: collections.mine.filter((id) => !picked.includes(id)),
+        },
         description: product && description === originalText ? null : description,
         price: numberOrNaN(price),
         compareAtPrice: numberOrNull(compare),
@@ -243,7 +250,11 @@ function ProductFields({ product, photos: saved, types, tags: knownTags, onAdded
                 <option key={t} value={t} />
               ))}
             </datalist>
-            <p className="text-xs text-muted-foreground">Shopify puts the product in the right collections by its name, type, price and tags.</p>
+          </div>
+          <div className="grid gap-1.5">
+            <Label>Collections</Label>
+            <CollectionPicker collections={collections.all} value={picked} onChange={setPicked} />
+            {!picked.length && <p className="text-xs text-muted-foreground">Pick at least one, or customers can only find it by searching.</p>}
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor="description">Description</Label>

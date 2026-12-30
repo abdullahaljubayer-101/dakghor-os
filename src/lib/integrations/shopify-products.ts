@@ -3,6 +3,7 @@ import "server-only"
 import type { ShopifyCredentials } from "@/lib/dal"
 
 import { graphql, ShopifyError, userErrors } from "./shopify"
+import { collectionGid } from "./shopify-collections"
 
 const productGid = (id: number) => `gid://shopify/Product/${id}`
 const variantGid = (id: number) => `gid://shopify/ProductVariant/${id}`
@@ -276,6 +277,8 @@ export interface ProductChange {
   tags?: string[]
   descriptionHtml?: string
   status?: "ACTIVE" | "DRAFT" | "ARCHIVED"
+  collectionsToJoin?: string[]
+  collectionsToLeave?: string[]
 }
 
 /** Changes a product and adds new photos. Returns the IDs of all its photos, in Shopify's order. */
@@ -312,6 +315,8 @@ export interface NewProduct {
   title: string
   productType: string
   tags: string[]
+  /** Shopify collection IDs. */
+  collections: number[]
   descriptionHtml: string
   active: boolean
   price: number
@@ -360,6 +365,7 @@ export async function createProduct(creds: ShopifyCredentials, token: string, p:
         title: p.title,
         productType: p.productType,
         tags: p.tags,
+        ...(p.collections.length ? { collections: p.collections.map(collectionGid) } : {}),
         descriptionHtml: p.descriptionHtml,
         vendor: VENDOR,
         status: p.active ? "ACTIVE" : "DRAFT",

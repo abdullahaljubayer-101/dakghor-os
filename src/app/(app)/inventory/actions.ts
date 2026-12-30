@@ -8,6 +8,7 @@ import { getShopifyCredentials, requireBusiness, type SessionContext, type Shopi
 import { eachLimit } from "@/lib/each-limit"
 import { formatDay, todayDhaka } from "@/lib/finance"
 import { getAccessToken, ShopifyError } from "@/lib/integrations/shopify"
+import { collectionGid } from "@/lib/integrations/shopify-collections"
 import {
   createProduct,
   orderPhotos,
@@ -79,6 +80,8 @@ const productSchema = z.object({
   title: z.string().trim().min(1, "Enter the product's name.").max(255, "The name is too long."),
   productType: z.string().trim().min(1, "Pick a type.").max(100),
   tags: z.array(z.string().trim().min(1).max(100)).max(100),
+  /** Shopify collection IDs to put it in and take it out of. */
+  collections: z.object({ join: z.array(z.number().int().positive()).max(100), leave: z.array(z.number().int().positive()).max(100) }),
   /** null: not changed, so Shopify's own formatting stays. */
   description: z.string().max(20_000, "The description is too long.").nullable(),
   price: amount("price"),
@@ -119,6 +122,7 @@ export async function addProductAction(input: ProductInput & { stock: number }):
       title: p.title,
       productType: p.productType,
       tags: p.tags,
+      collections: p.collections.join,
       descriptionHtml: textToHtml(p.description ?? ""),
       active: p.status === "active",
       price: p.price,
@@ -195,6 +199,8 @@ export async function saveProductAction(id: string, input: ProductInput): Promis
         title: p.title,
         productType: p.productType,
         tags: p.tags,
+        ...(p.collections.join.length ? { collectionsToJoin: p.collections.join.map(collectionGid) } : {}),
+        ...(p.collections.leave.length ? { collectionsToLeave: p.collections.leave.map(collectionGid) } : {}),
         status: p.status.toUpperCase() as "ACTIVE" | "DRAFT" | "ARCHIVED",
         ...(p.description === null ? {} : { descriptionHtml: textToHtml(p.description) }),
       },

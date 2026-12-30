@@ -4,6 +4,7 @@ import { SectionNav, SectionTabs } from "@/components/section-nav"
 
 const TABS = [
   { href: "/inventory", label: "Products" },
+  { href: "/inventory/collections", label: "Collections" },
   { href: "/inventory/purchases", label: "Purchases" },
   { href: "/inventory/returns", label: "Returns" },
   { href: "/inventory/history", label: "History" },
