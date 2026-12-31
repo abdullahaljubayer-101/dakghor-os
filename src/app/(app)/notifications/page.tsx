@@ -64,7 +64,14 @@ async function Events() {
                 {event.label}
               </Link>
               <p className="text-sm text-muted-foreground">{event.when}</p>
-              {CHANNELS.some((c) => setting(event.id, c)?.body) && <p className="text-xs text-muted-foreground">Text changed by you</p>}
+              <Link
+                href={`/notifications/${event.id}`}
+                aria-label={`Edit the text of "${event.label}"`}
+                className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+              >
+                Edit text
+              </Link>
+              {CHANNELS.some((c) => setting(event.id, c)?.body) && <span className="text-xs text-muted-foreground"> · changed by you</span>}
             </div>
             {CHANNELS.map((channel) => (
               <div key={channel} className="flex justify-center text-center">

@@ -178,7 +178,7 @@ export function TextEditor({
               {!emailReady && <p className="text-xs text-muted-foreground">Connect Resend in Settings to send a test.</p>}
             </form>
           ) : (
-            <p className="text-xs text-muted-foreground">Test SMS come once Green Web is connected.</p>
+            <p className="text-xs text-muted-foreground">You can send a test SMS once Green Web is connected.</p>
           )}
         </div>
       </CardContent>
