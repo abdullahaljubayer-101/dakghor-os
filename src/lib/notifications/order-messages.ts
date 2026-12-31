@@ -11,37 +11,13 @@ import { findEvent, type Channel } from "./events"
 import { deliverEmail } from "./messages"
 import { orderDetails } from "./order-details"
 import { renderEmail } from "./render"
-import { deliverSms, isDaytime, smsText } from "./sms"
+import { deliverSms, smsText } from "./sms"
 
 type OpenEvent = OrderEventRow & { orders: OrderRow | null }
 
 const DAY = 24 * 60 * 60 * 1000
 
-/** Which message a cancelled order gets. The same rules as note_order_events() in the database. */
-export function cancelEvent(
-  order: Pick<OrderRow, "sent_to_steadfast_at" | "steadfast_consignment_id">,
-  steadfastStatus: string | null,
-): "order_cancelled" | "parcel_returned" | "parcel_partial" {
-  if (steadfastStatus === "partial_delivered") return "parcel_partial"
-  const booked = Boolean(order.sent_to_steadfast_at || order.steadfast_consignment_id)
-  // Steadfast never picked these up, so nothing is on its way back.
-  return booked && !["in_review", "unknown"].includes(steadfastStatus ?? "") ? "parcel_returned" : "order_cancelled"
-}
-
-/** The emails DakghorOS sends itself. Shopify stays silent about these, or the customer would get two. */
-export async function ownEmails(ctx: BusinessContext): Promise<Set<string>> {
-  if (!ctx.business.resend_connected) return new Set()
-  const { data, error } = await ctx.supabase
-    .from("notification_settings")
-    .select("event")
-    .eq("business_id", ctx.business.id)
-    .eq("channel", "email")
-    .eq("enabled", true)
-  if (error) throw error
-  return new Set(data.map((s) => s.event))
-}
-
-/** The order may have moved on while a message waited for the morning. */
+/** The order may have moved on before its message went out. */
 function stillTrue(event: string, { order_status: status, deleted_in_shopify_at }: OrderRow): boolean {
   if (deleted_in_shopify_at) return false
   switch (event) {
@@ -70,7 +46,7 @@ const isMoney = (event: string) => event === "payment_received" || event === "re
 /**
  * Tells customers what happened to their orders. The database writes that down in order_events; this sends it.
  * Someone with an email address gets the email, and the SMS only when that fails or bounces. Without an address, or
- * with only the SMS switched on, it's the SMS, between 9 AM and 9 PM. Returns how many messages went out.
+ * with only the SMS switched on, it's the SMS. All of it goes out right away, day or night. Returns how many messages went out.
  */
 export async function sendOrderMessages(ctx: BusinessContext): Promise<number> {
   const { data, error } = await ctx.supabase
@@ -134,7 +110,6 @@ export async function sendOrderMessages(ctx: BusinessContext): Promise<number> {
     }
 
     if (!bySms || !greenWeb) return true
-    if (!isDaytime()) return false // the sync comes back for it in the morning
     const result = await deliverSms(ctx, greenWeb, {
       event: e.event,
       orderId: order.id,

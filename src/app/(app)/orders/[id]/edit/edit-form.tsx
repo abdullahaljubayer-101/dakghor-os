@@ -24,7 +24,6 @@ export function EditForm({
   discount,
   bkashPaid,
   booked,
-  hasEmail,
 }: {
   orderId: string
   live: EditableOrder
@@ -33,7 +32,6 @@ export function EditForm({
   discount: number
   bkashPaid: number
   booked: boolean
-  hasEmail: boolean
 }) {
   const router = useRouter()
   const [lines, setLines] = useState<DraftLine[]>(() =>
@@ -104,13 +102,7 @@ export function EditForm({
         </CardContent>
       </Card>
       <p className="text-sm text-muted-foreground">
-        {!hasEmail
-          ? "This customer has no email address, so nobody is told."
-          : total > bkashPaid
-            ? "The customer gets one email with the new order."
-            : total < bkashPaid
-              ? "The customer gets Shopify's refund email."
-              : "Shopify sends no email for this change, because nothing is left to pay."}
+        The customer is told when &quot;Order changed&quot; is switched on under Notifications.
         {booked && " The parcel is already booked, so change its COD in Steadfast too."}
       </p>
       <div className="flex justify-end gap-2">

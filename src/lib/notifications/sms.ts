@@ -74,16 +74,10 @@ export const smsText = (
   about?: Pick<OrderEventRow, "event" | "amount"> | null,
 ) => renderSms(own ?? findEvent(eventId)!.sms, orderDetails(order, ctx.business.name, "sms", about))
 
-/** 9 AM to 9 PM in Bangladesh. Outside it, only the customer who just placed an order gets an SMS. */
-export function isDaytime(now = new Date()): boolean {
-  const hour = (now.getUTCHours() + 6) % 24
-  return hour >= 9 && hour < 21
-}
-
 /**
  * Tells the customers of new orders that their order came in. Every new order goes through here right away, and the
  * sync comes back for any that was missed. Orders older than a day, or from before the switch was turned on, get
- * nothing. A missed order isn't texted at night: that waits for the morning.
+ * nothing. The hour doesn't matter: only marketing SMS have fixed hours.
  */
 export async function sendOrderPlacedSms(ctx: BusinessContext, orderIds?: string[]): Promise<number> {
   if (orderIds && !orderIds.length) return 0
@@ -100,9 +94,7 @@ export async function sendOrderPlacedSms(ctx: BusinessContext, orderIds?: string
   const token = await getGreenWebToken(ctx)
   if (!token) return 0
 
-  const now = new Date()
-  const reach = isDaytime(now) ? DAY : 30 * MINUTE
-  const since = new Date(Math.max(now.getTime() - reach, new Date(setting.enabled_at).getTime())).toISOString()
+  const since = new Date(Math.max(Date.now() - DAY, new Date(setting.enabled_at).getTime())).toISOString()
   let query = ctx.supabase
     .from("orders")
     .select("*")

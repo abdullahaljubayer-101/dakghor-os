@@ -65,7 +65,6 @@ async function EditOrder({ params }: { params: PageProps<"/orders/[id]/edit">["p
         discount={Number(order.discount)}
         bkashPaid={Number(order.bkash_paid)}
         booked={order.order_status === "processing"}
-        hasEmail={Boolean(order.email)}
       />
     </>
   )

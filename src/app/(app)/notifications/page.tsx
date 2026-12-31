@@ -63,8 +63,8 @@ async function Events() {
           With both switches on, a customer gets the email. The SMS goes to customers without an email address, and when the
           email doesn&apos;t arrive. Only &quot;Order placed&quot; always sends its SMS.
         </p>
-        <p>SMS go out from 9 AM to 9 PM and wait for the morning otherwise. Only &quot;Order placed&quot; doesn&apos;t wait.</p>
-        <p>While an email is switched off here, Shopify keeps sending its own one if it has one.</p>
+        <p>Order messages go out right away, at any hour.</p>
+        <p>Shopify only sends the order confirmation. For every other step, a customer hears nothing while its switch is off.</p>
       </div>
       <div className="overflow-hidden rounded-xl border bg-background">
         <div className={`${GRID} border-b bg-muted/40 py-2 text-xs font-medium text-muted-foreground`}>

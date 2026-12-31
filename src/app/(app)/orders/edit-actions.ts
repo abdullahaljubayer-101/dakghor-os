@@ -34,7 +34,7 @@ import {
   orderItems,
   type OrderItem,
 } from "@/lib/orders"
-import { ownEmails, tellCustomers } from "@/lib/notifications/order-messages"
+import { tellCustomers } from "@/lib/notifications/order-messages"
 import { importShopifyOrder } from "@/lib/order-import"
 import { itemChanges, recordOrderEdit, settleLevels } from "@/lib/stock"
 
@@ -196,7 +196,7 @@ const editSchema = z.object({
   ...pricingFields,
 })
 
-/** Changes an order's products, delivery and discount, in Shopify first. The customer gets one email. */
+/** Changes an order's products, delivery and discount, in Shopify first. */
 export async function editOrderAction(input: z.input<typeof editSchema>): Promise<EditResult> {
   const parsed = editSchema.safeParse(input)
   if (!parsed.success) return fail(parsed.error.issues[0].message)
@@ -209,7 +209,6 @@ export async function editOrderAction(input: z.input<typeof editSchema>): Promis
     const creds = await getShopifyCredentials(ctx)
     if (!creds) return fail(NOT_CONNECTED)
     const token = await getAccessToken(creds)
-    const own = await ownEmails(ctx)
     tellCustomers(ctx)
 
     const live = await fetchEditableOrder(creds, token, order.shopify_order_id)
@@ -248,14 +247,14 @@ export async function editOrderAction(input: z.input<typeof editSchema>): Promis
     const stage = order.order_status as "pending" | "hold" | "processing"
     const { total, note, sendBack } = await whileChanging(ctx, order.id, async () => {
       const { result, note } = await withOpenOrder(creds, token, order.shopify_order_id!, stage, () =>
-        editOrder(creds, token, order.shopify_order_id!, change, !own.has("order_changed")),
+        editOrder(creds, token, order.shopify_order_id!, change),
       )
       return { total: result, note, ...(await saveEdit(ctx, creds, order, change, result)) }
     })
     let money = ""
     if (sendBack > 0) {
       money = ` Send ${formatTaka(sendBack)} back to the customer by bKash.`
-      await recordBkashRefund(creds, token, order.shopify_order_id, sendBack, !own.has("refund_sent")).catch((e) => {
+      await recordBkashRefund(creds, token, order.shopify_order_id, sendBack).catch((e) => {
         money += ` Shopify could not record that: ${errorMessage(e)}`
       })
     }

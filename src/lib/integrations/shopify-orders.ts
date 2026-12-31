@@ -163,14 +163,13 @@ export class TotalMismatch extends Error {
 
 /**
  * Changes an order's products, delivery and DakghorOS discount in one go, and returns the new total. Nothing is
- * saved in Shopify if anything fails or its total isn't the expected one. `notify` emails the customer.
+ * saved in Shopify if anything fails or its total isn't the expected one. Shopify sends no email about it.
  */
 export async function editOrder(
   creds: ShopifyCredentials,
   token: string,
   shopifyOrderId: number,
   change: OrderChange,
-  notify: boolean,
 ): Promise<number> {
   const id = orderGid(shopifyOrderId)
   const begin = await graphql<{ orderEditBegin: { calculatedOrder: CalculatedOrder | null; userErrors: Errors } }>(
@@ -289,10 +288,10 @@ export async function editOrder(
   const commit = await graphql<{ orderEditCommit: { userErrors: Errors } }>(
     creds,
     token,
-    `mutation Commit($id: ID!, $notify: Boolean!) {
-      orderEditCommit(id: $id, notifyCustomer: $notify, staffNote: "Changed in DakghorOS") { userErrors { message } }
+    `mutation Commit($id: ID!) {
+      orderEditCommit(id: $id, notifyCustomer: false, staffNote: "Changed in DakghorOS") { userErrors { message } }
     }`,
-    { id: start.id, notify },
+    { id: start.id },
   )
   userErrors(commit.orderEditCommit.userErrors)
   return total
@@ -546,13 +545,12 @@ export async function recordBkashPayment(
   throw new ShopifyError(`Shopify did not take the payment (${res.status}).`)
 }
 
-/** Records money sent back to the customer by bKash. `notify` lets Shopify email them about it. */
+/** Records money sent back to the customer by bKash. Shopify sends no email about it. */
 export async function recordBkashRefund(
   creds: ShopifyCredentials,
   token: string,
   shopifyOrderId: number,
   amount: number,
-  notify: boolean,
 ): Promise<void> {
   const id = orderGid(shopifyOrderId)
   const read = await graphql<{
@@ -586,7 +584,7 @@ export async function recordBkashRefund(
     `mutation Refund($input: RefundInput!, $key: String!) {
       refundCreate(input: $input) @idempotent(key: $key) { userErrors { message } }
     }`,
-    { input: { orderId: id, notify, note: "Sent back by bKash", transactions }, key: crypto.randomUUID() },
+    { input: { orderId: id, notify: false, note: "Sent back by bKash", transactions }, key: crypto.randomUUID() },
   )
   userErrors(data.refundCreate.userErrors)
 }
