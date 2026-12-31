@@ -55,6 +55,7 @@ export type Database = {
           steadfast_secret_key: string | null
           resend_api_key: string | null
           resend_webhook_secret: string | null
+          greenweb_token: string | null
           updated_at: string
         }
         Insert: {
@@ -64,6 +65,7 @@ export type Database = {
           steadfast_secret_key?: string | null
           resend_api_key?: string | null
           resend_webhook_secret?: string | null
+          greenweb_token?: string | null
           updated_at?: string
         }
         Update: {
@@ -73,6 +75,7 @@ export type Database = {
           steadfast_secret_key?: string | null
           resend_api_key?: string | null
           resend_webhook_secret?: string | null
+          greenweb_token?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -91,6 +94,7 @@ export type Database = {
           event: string
           channel: string
           enabled: boolean
+          enabled_at: string | null
           subject: string | null
           body: string | null
           updated_at: string
@@ -100,6 +104,7 @@ export type Database = {
           event: string
           channel: string
           enabled?: boolean
+          enabled_at?: string | null
           subject?: string | null
           body?: string | null
           updated_at?: string
@@ -163,6 +168,7 @@ export type Database = {
           owner_id: string
           owner_name: string
           resend_connected: boolean
+          greenweb_connected: boolean
           shopify_client_id: string | null
           shopify_connected: boolean
           shopify_last_order_created_at: string | null
@@ -185,6 +191,7 @@ export type Database = {
           owner_name: string
           order_email_from?: string | null
           resend_connected?: boolean
+          greenweb_connected?: boolean
           shopify_client_id?: string | null
           shopify_connected?: boolean
           shopify_last_order_created_at?: string | null
@@ -207,6 +214,7 @@ export type Database = {
           owner_name?: string
           order_email_from?: string | null
           resend_connected?: boolean
+          greenweb_connected?: boolean
           shopify_client_id?: string | null
           shopify_connected?: boolean
           shopify_last_order_created_at?: string | null

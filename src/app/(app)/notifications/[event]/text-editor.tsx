@@ -19,7 +19,7 @@ import {
   type EmailShop,
 } from "@/lib/notifications/render"
 
-import { saveTextAction, sendTestEmailAction, type MessageText } from "../actions"
+import { saveTextAction, sendTestEmailAction, sendTestSmsAction, type MessageText } from "../actions"
 
 export function TextEditor({
   eventId,
@@ -27,14 +27,14 @@ export function TextEditor({
   text: saved,
   shop,
   testTo,
-  emailReady,
+  ready,
 }: {
   eventId: string
   channel: Channel
   text: MessageText
   shop: EmailShop
   testTo: string
-  emailReady: boolean
+  ready: boolean
 }) {
   const event = findEvent(eventId)!
   const isEmail = channel === "email"
@@ -159,27 +159,36 @@ export function TextEditor({
           ) : (
             <SmsPreview body={text.body} shop={shop.name} />
           )}
-          {isEmail ? (
-            <form
-              className="grid gap-1.5"
-              onSubmit={(e) => {
-                e.preventDefault()
-                startSending(async () => showResult(await sendTestEmailAction(eventId, to, text)))
-              }}
-            >
-              <Label htmlFor={id("test")}>Send a test to</Label>
-              <div className="flex gap-2">
-                <Input id={id("test")} type="email" value={to} required onChange={(e) => setTo(e.target.value)} disabled={!emailReady} />
-                <Button type="submit" variant="outline" disabled={!emailReady || sending || Boolean(problem)}>
-                  {sending ? <Loader2Icon className="animate-spin" /> : <SendIcon />}
-                  Send test
-                </Button>
-              </div>
-              {!emailReady && <p className="text-xs text-muted-foreground">Connect Resend in Settings to send a test.</p>}
-            </form>
-          ) : (
-            <p className="text-xs text-muted-foreground">You can send a test SMS once Green Web is connected.</p>
-          )}
+          <form
+            className="grid gap-1.5"
+            onSubmit={(e) => {
+              e.preventDefault()
+              startSending(async () => showResult(await (isEmail ? sendTestEmailAction : sendTestSmsAction)(eventId, to, text)))
+            }}
+          >
+            <Label htmlFor={id("test")}>Send a test to</Label>
+            <div className="flex gap-2">
+              <Input
+                id={id("test")}
+                type={isEmail ? "email" : "tel"}
+                autoComplete={isEmail ? "email" : "tel"}
+                placeholder={isEmail ? "" : "Your number, like 01712345678"}
+                value={to}
+                required
+                onChange={(e) => setTo(e.target.value)}
+                disabled={!ready}
+              />
+              <Button type="submit" variant="outline" disabled={!ready || sending || Boolean(problem)}>
+                {sending ? <Loader2Icon className="animate-spin" /> : <SendIcon />}
+                Send test
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {!ready
+                ? `Connect ${isEmail ? "Resend" : "Green Web"} in Settings to send a test.`
+                : !isEmail && "A test costs the same as a real SMS."}
+            </p>
+          </form>
         </div>
       </CardContent>
     </Card>

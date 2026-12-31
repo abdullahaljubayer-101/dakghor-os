@@ -86,3 +86,9 @@ export async function getResendWebhookSecret(ctx: BusinessContext): Promise<stri
   const secrets = await loadSecrets(ctx)
   return secrets?.resend_webhook_secret ? decryptSecret(secrets.resend_webhook_secret) : null
 }
+
+/** Green Web's token, for SMS. Null until it's connected in Settings. */
+export async function getGreenWebToken(ctx: BusinessContext): Promise<string | null> {
+  const secrets = await loadSecrets(ctx)
+  return secrets?.greenweb_token ? decryptSecret(secrets.greenweb_token) : null
+}

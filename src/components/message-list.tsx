@@ -1,6 +1,7 @@
 import { MailIcon, MessageSquareTextIcon } from "lucide-react"
 import Link from "next/link"
 
+import { ResendSms } from "@/components/resend-sms"
 import type { MessageRow } from "@/lib/database.types"
 import { eventLabel } from "@/lib/notifications/events"
 import { cn } from "@/lib/utils"
@@ -19,7 +20,7 @@ const timeFmt = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyl
 
 export type ListedMessage = Pick<
   MessageRow,
-  "id" | "event" | "channel" | "recipient" | "subject" | "body" | "status" | "error" | "is_test" | "created_at"
+  "id" | "order_id" | "event" | "channel" | "recipient" | "subject" | "body" | "status" | "error" | "is_test" | "created_at"
 > & { orders?: { id: string; order_number: string } | null }
 
 /** Messages with their result. Clicking one shows what was in it. */
@@ -51,6 +52,11 @@ export function MessageList({ messages }: { messages: ListedMessage[] }) {
                 <p className="whitespace-pre-wrap">{m.body}</p>
               </div>
             </details>
+            {m.channel === "sms" && m.status === "failed" && m.order_id && !m.is_test && (
+              <div className="mt-2 ml-7">
+                <ResendSms id={m.id} />
+              </div>
+            )}
             {m.orders && (
               <Link href={`/orders/${m.orders.id}`} className="ml-7 text-xs text-muted-foreground underline underline-offset-4">
                 Order {m.orders.order_number}

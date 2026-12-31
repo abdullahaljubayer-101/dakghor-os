@@ -53,8 +53,8 @@ async function Editors({ params }: { params: PageProps<"/notifications/[event]">
         channel={channel}
         text={text}
         shop={{ name: business.name, website: business.website ?? "", logoUrl: business.logo_url }}
-        testTo={user.email ?? ""}
-        emailReady={business.resend_connected}
+        testTo={channel === "email" ? (user.email ?? "") : ""}
+        ready={channel === "email" ? business.resend_connected : business.greenweb_connected}
       />
     )
   }

@@ -4,10 +4,12 @@ import { refresh } from "next/cache"
 import { z } from "zod"
 
 import type { ActionResult } from "@/app/(app)/orders/actions"
-import { getResendCredentials, requireBusiness } from "@/lib/dal"
+import { getGreenWebToken, getResendCredentials, requireBusiness } from "@/lib/dal"
 import { BODY_MAX, defaultText, findEvent, isChannel, isLive, SUBJECT_MAX, type Channel } from "@/lib/notifications/events"
 import { deliverEmail } from "@/lib/notifications/messages"
-import { renderEmail, SAMPLE_ITEMS, sampleDetails, textProblem } from "@/lib/notifications/render"
+import { renderEmail, renderSms, SAMPLE_ITEMS, sampleDetails, textProblem } from "@/lib/notifications/render"
+import { deliverSms, resendSms } from "@/lib/notifications/sms"
+import { normalizeBdPhone } from "@/lib/orders"
 
 const textSchema = z.object({ subject: z.string().max(1000), body: z.string().max(20000) })
 export type MessageText = z.infer<typeof textSchema>
@@ -35,9 +37,15 @@ export async function switchNotificationAction(eventId: string, channel: string,
   if (!findEvent(eventId) || !isChannel(channel) || typeof enabled !== "boolean") return { ok: false, message: "This message doesn't exist." }
   if (!isLive(eventId, channel)) return { ok: false, message: "This message can't be switched on yet." }
   const ctx = await requireBusiness()
-  const { error } = await ctx.supabase
-    .from("notification_settings")
-    .upsert({ business_id: ctx.business.id, event: eventId, channel, enabled })
+  if (enabled && channel === "sms" && !ctx.business.greenweb_connected) return { ok: false, message: "Connect Green Web in Settings first." }
+  if (enabled && channel === "email" && !ctx.business.resend_connected) return { ok: false, message: "Connect Resend in Settings first." }
+  const { error } = await ctx.supabase.from("notification_settings").upsert({
+    business_id: ctx.business.id,
+    event: eventId,
+    channel,
+    enabled,
+    enabled_at: enabled ? new Date().toISOString() : null,
+  })
   if (error) return { ok: false, message: error.message }
   refresh()
   return { ok: true, message: enabled ? "Switched on." : "Switched off." }
@@ -88,4 +96,32 @@ export async function sendTestEmailAction(eventId: string, to: string, input: Me
   })
   refresh()
   return result.ok ? { ok: true, message: `Test sent to ${address.data}.` } : { ok: false, message: result.error }
+}
+
+/** Sends the SMS as it stands in the editor to your own phone. It costs the same as a real one. */
+export async function sendTestSmsAction(eventId: string, phone: string, input: MessageText): Promise<ActionResult> {
+  const read = readText(eventId, "sms", input)
+  if ("error" in read) return { ok: false, message: read.error! }
+  const to = normalizeBdPhone(typeof phone === "string" ? phone : "")
+  if (!to) return { ok: false, message: "Enter a Bangladeshi mobile number, like 01712345678." }
+  const ctx = await requireBusiness()
+  const token = await getGreenWebToken(ctx)
+  if (!token) return { ok: false, message: "Connect Green Web in Settings first." }
+  const result = await deliverSms(ctx, token, {
+    event: read.event.id,
+    orderId: null,
+    phone: to,
+    body: renderSms(read.text.body, sampleDetails(ctx.business.name, "sms")),
+    isTest: true,
+  })
+  refresh()
+  if (!result?.ok) return { ok: false, message: result?.error ?? "Could not send the SMS." }
+  return { ok: true, message: `Test SMS sent to ${to}.` }
+}
+
+export async function resendSmsAction(messageId: string): Promise<ActionResult> {
+  if (!z.uuid().safeParse(messageId).success) return { ok: false, message: "This SMS can't be sent again." }
+  const result = await resendSms(await requireBusiness(), messageId)
+  refresh()
+  return result.ok ? { ok: true, message: "SMS sent." } : { ok: false, message: result.error }
 }

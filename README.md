@@ -21,10 +21,10 @@ I run an online shop, and every day I was copying orders from Shopify into Stead
 - 🔄 Changes you make in DakghorOS go to Shopify too wherever Shopify allows it: delivery and discount (the customer gets Shopify's updated-order email), Hold, Processing (shown as In progress), Pending, Complete, Cancelled and marking an order Paid.
 - 👀 Paid, edited or cancelled an order in Shopify itself? It shows up here within seconds, also for an order that is already booked (the Dashboard then says what to change in Steadfast). Every sync looks for missed changes too, and every order is checked once more right before it's booked, so the rider never collects money that was already paid.
 - ✉️ Customer emails come in from Shopify and go to Steadfast with the parcel.
-- 🔔 **Notifications** has the email and SMS text for every step of an order, with a live preview, a test email and a history of what arrived or bounced. The texts are ready to edit, but they don't go out by themselves yet. DakghorOS also spots typing mistakes in email addresses, like gmail.con.
+- 🔔 **Notifications** has the email and SMS text for every step of an order, with a live preview, a test email and a history of what arrived or bounced. Every new order can get a confirmation SMS in Bangla by itself, once, and a failed one can be sent again. The other texts are ready to edit, but they don't go out by themselves yet. DakghorOS also spots typing mistakes in email addresses, like gmail.con.
 - ✅ Bulk update payment status (Unpaid, Paid (bKash), Paid (COD)) and order status (Pending, Hold, Processing, Complete, Cancelled). Setting Complete or Cancelled updates Shopify too.
 - 💳 Payment status follows Shopify too: cancelled orders become Voided (never paid) or Refunded (paid), and partly refunded orders show Partially refunded. Picking Voided or Refunded cancels the order in Shopify, which voids or refunds it and emails the customer. Filter the list by order status and payment status.
-- ⚙️ Settings in five tabs: Profile (your photo, name, email), Business (logo, name, website, invoice footer), Integrations (Shopify, Steadfast and Resend, with step-by-step setup help), Backups and Security (change your password with your current one, or get a reset link). Your photo and logo show in the sidebar.
+- ⚙️ Settings in five tabs: Profile (your photo, name, email), Business (logo, name, website, invoice footer), Integrations (Shopify, Steadfast, Resend and Green Web, with step-by-step setup help), Backups and Security (change your password with your current one, or get a reset link). Your photo and logo show in the sidebar.
 - 💾 Every night the whole database is saved to private storage, and you can download any backup or make one yourself in Settings.
 - 📅 The orders list shows when each order was placed (from Shopify, in Bangladesh time).
 - 🗂️ **Old orders** from before Shopify (the old website and the courier exports) sit next to the new ones. They can only be looked at. Every order page also lists the customer's other orders.
@@ -35,7 +35,7 @@ I run an online shop, and every day I was copying orders from Shopify into Stead
 - Next.js 16 (App Router, Server Actions, Cache Components)
 - Tailwind CSS 4 and shadcn/ui
 - Supabase (Auth and Postgres with row level security)
-- Shopify Admin GraphQL API, the Steadfast Courier API and Resend for emails
+- Shopify Admin GraphQL API, the Steadfast Courier API, Resend for emails and Green Web for SMS
 - Web Bluetooth (TSPL commands) for printing
 - Hosted on Vercel (Schedules for the nightly job, private Blob storage for backups)
 

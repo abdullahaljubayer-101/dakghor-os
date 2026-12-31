@@ -4,6 +4,7 @@ import { trySaveProductCosts } from "@/lib/costs"
 import type { BusinessContext, ShopifyCredentials } from "@/lib/dal"
 import type { OrderRow, OrderStatus } from "@/lib/database.types"
 import { fetchOrder, fetchOrdersSince, type FetchedOrder } from "@/lib/integrations/shopify"
+import { textNewOrders } from "@/lib/notifications/sms"
 import { normalizeBdPhone } from "@/lib/orders"
 import { recordOrderStock } from "@/lib/stock"
 
@@ -42,6 +43,7 @@ async function addOrders(ctx: BusinessContext, orders: FetchedOrder[]): Promise<
     .upsert(rows, { onConflict: "business_id,shopify_order_id", ignoreDuplicates: true })
     .select("id, order_status")
   if (error) throw error
+  textNewOrders(ctx, (data ?? []).map((o) => o.id))
   return data ?? []
 }
 

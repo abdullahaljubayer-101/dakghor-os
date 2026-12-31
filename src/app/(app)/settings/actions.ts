@@ -7,12 +7,14 @@ import { z } from "zod"
 
 import { encryptSecret } from "@/lib/crypto"
 import {
+  getGreenWebToken,
   getResendCredentials,
   getResendWebhookSecret,
   getShopifyCredentials,
   getSteadfastCredentials,
   requireBusiness,
 } from "@/lib/dal"
+import { getSmsBalance, GreenWebError } from "@/lib/integrations/greenweb"
 import { checkSender, connectReports, ResendError } from "@/lib/integrations/resend"
 import { getShopName, normalizeStoreDomain, ShopifyError } from "@/lib/integrations/shopify"
 import { getBalance, SteadfastError } from "@/lib/integrations/steadfast"
@@ -262,6 +264,36 @@ export async function saveResendAction(_prev: FormState, formData: FormData): Pr
 
   refresh()
   return { success: `Connected to Resend. Order emails come from ${parsed.data.orderEmailFrom}.` }
+}
+
+// ---------- Green Web ----------
+
+const greenWebSchema = z.object({ greenWebToken: z.string().trim().max(200) })
+
+export async function saveGreenWebAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const parsed = greenWebSchema.safeParse(Object.fromEntries(formData))
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) }
+
+  const ctx = await requireBusiness()
+  const token = parsed.data.greenWebToken || (await getGreenWebToken(ctx))
+  if (!token) return { fieldErrors: { greenWebToken: "Enter the token." } }
+
+  let balance: number | null
+  try {
+    ;({ balance } = await getSmsBalance(token))
+  } catch (e) {
+    return { error: e instanceof GreenWebError ? e.message : "Could not connect to Green Web." }
+  }
+
+  const { error: secretError } = await ctx.supabase
+    .from("business_secrets")
+    .upsert({ business_id: ctx.business.id, greenweb_token: encryptSecret(token) })
+  if (secretError) return { error: secretError.message }
+  const { error } = await ctx.supabase.from("businesses").update({ greenweb_connected: true }).eq("id", ctx.business.id)
+  if (error) return { error: error.message }
+
+  refresh()
+  return { success: "Connected to Green Web." + (balance === null ? "" : ` SMS balance: Tk ${balance.toLocaleString("en-US")}.`) }
 }
 
 // ---------- Profile picture and business logo ----------

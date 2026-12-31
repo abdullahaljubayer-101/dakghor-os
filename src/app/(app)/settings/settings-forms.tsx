@@ -24,6 +24,7 @@ import { SHOPIFY_SCOPES } from "@/lib/integrations/shopify-scopes"
 import type { FormState } from "@/lib/validation"
 
 import {
+  saveGreenWebAction,
   saveResendAction,
   saveShopifyAction,
   saveSteadfastAction,
@@ -52,6 +53,8 @@ interface SettingsData {
   resendConnected: boolean
   orderEmailFrom: string
   hasResendKey: boolean
+  greenWebConnected: boolean
+  hasGreenWebToken: boolean
   logoUrl: string | null
   avatarUrl: string | null
 }
@@ -623,6 +626,38 @@ function integrationSections(business: SettingsData) {
               error={s.fieldErrors?.orderEmailFrom}
             />
           </>
+        )}
+      </SettingsCard>
+
+      <SettingsCard
+        title="Green Web"
+        badge={<ConnectionBadge connected={business.greenWebConnected} />}
+        description="Sends your SMS. Each one is paid from your Green Web balance, and every SMS must have Bangla text in it."
+        action={saveGreenWebAction}
+        submitLabel={business.greenWebConnected ? "Save and test" : "Connect Green Web"}
+        intro={
+          <SetupSteps connected={business.greenWebConnected}>
+            <li>
+              Open the <ExternalLink href="https://gwb.li/token">token page at Green Web</ExternalLink>, log in and make a
+              new token.
+            </li>
+            <li>
+              Copy it into the box below, then click <b className="text-foreground">Connect Green Web</b>. DakghorOS only
+              reads your balance to test it, so no SMS is sent.
+            </li>
+          </SetupSteps>
+        }
+      >
+        {(s) => (
+          <FormField
+            id="greenWebToken"
+            label="Token"
+            type="password"
+            autoComplete="off"
+            placeholder={business.hasGreenWebToken ? "Saved. Leave empty to keep it." : ""}
+            required={!business.hasGreenWebToken}
+            error={s.fieldErrors?.greenWebToken}
+          />
         )}
       </SettingsCard>
     </>

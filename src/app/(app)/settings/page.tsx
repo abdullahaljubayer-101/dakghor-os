@@ -38,7 +38,7 @@ async function SettingsContent({ searchParams }: { searchParams: PageProps<"/set
   const [{ data: secrets }, { data: runs }] = await Promise.all([
     supabase
       .from("business_secrets")
-      .select("shopify_client_secret, steadfast_api_key, steadfast_secret_key, resend_api_key")
+      .select("shopify_client_secret, steadfast_api_key, steadfast_secret_key, resend_api_key, greenweb_token")
       .eq("business_id", business.id)
       .maybeSingle(),
     supabase
@@ -68,6 +68,8 @@ async function SettingsContent({ searchParams }: { searchParams: PageProps<"/set
         resendConnected: business.resend_connected,
         orderEmailFrom: business.order_email_from ?? "",
         hasResendKey: Boolean(secrets?.resend_api_key),
+        greenWebConnected: business.greenweb_connected,
+        hasGreenWebToken: Boolean(secrets?.greenweb_token),
         logoUrl: business.logo_url,
         avatarUrl: business.owner_avatar_url,
       }}

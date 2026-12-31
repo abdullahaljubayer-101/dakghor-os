@@ -250,7 +250,7 @@ export const findEvent = (id: unknown) => EVENTS.find((e) => e.id === id) ?? nul
 export const eventLabel = (id: string) => findEvent(id)?.label ?? id
 
 /** What sends by itself so far. A switch stays locked until its message really goes out. */
-const LIVE: Record<Channel, string[]> = { email: [], sms: [] }
+const LIVE: Record<Channel, string[]> = { email: [], sms: ["order_placed"] }
 export const isLive = (event: string, channel: Channel) => LIVE[channel].includes(event)
 
 export const defaultText = (event: NotificationEvent, channel: Channel) =>

@@ -8,6 +8,7 @@ import { requireBusiness } from "@/lib/dal"
 import { CHANNELS, EVENTS, isLive, type Channel } from "@/lib/notifications/events"
 
 import { EventSwitch } from "./event-switch"
+import { SmsBalance } from "./sms-balance"
 
 export const metadata: Metadata = { title: "Notifications" }
 
@@ -43,6 +44,19 @@ async function Events() {
             Connect it in Settings
           </Link>{" "}
           to send a test.
+        </p>
+      )}
+      {business.greenweb_connected ? (
+        <Suspense fallback={<Skeleton className="h-5 w-72" />}>
+          <SmsBalance />
+        </Suspense>
+      ) : (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          SMS need Green Web.{" "}
+          <Link href="/settings?tab=integrations" className="font-medium underline underline-offset-4">
+            Connect it in Settings
+          </Link>{" "}
+          to switch one on.
         </p>
       )}
       {locked && (
@@ -84,6 +98,7 @@ async function Events() {
                     label={`${channel === "email" ? "Email" : "SMS"}: ${event.label}`}
                     enabled={setting(event.id, channel)?.enabled ?? false}
                     live={isLive(event.id, channel)}
+                    connected={channel === "email" ? business.resend_connected : business.greenweb_connected}
                   />
                 )}
               </div>
