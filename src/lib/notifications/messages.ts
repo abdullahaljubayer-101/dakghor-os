@@ -72,7 +72,7 @@ export interface ResendReport {
   data?: {
     email_id?: string
     tags?: Record<string, string> | { name: string; value: string }[]
-    bounce?: { message?: string }
+    bounce?: { type?: string; message?: string }
     failed?: { reason?: string }
   }
 }
@@ -89,10 +89,14 @@ export async function saveReport(ctx: BusinessContext, report: ResendReport) {
     report.type === "email.suppressed"
       ? "Resend didn't send it, because an earlier email to this address bounced."
       : status === "bounced"
-        ? (report.data?.bounce?.message ?? "The address doesn't accept emails.")
+        ? report.data?.bounce?.type === "Transient"
+          ? "The inbox didn't take it this time. It may be full."
+          : "This address doesn't accept emails. Ask the customer for the right one."
         : status === "failed"
           ? (report.data?.failed?.reason ?? "Resend could not send it.")
           : null
+  // Resend's own words are long and technical, so they only go to the log.
+  if (status === "bounced") console.warn("[messages] bounced", id, report.data?.bounce?.type, report.data?.bounce?.message)
   const { error: saveError } = await ctx.supabase
     .from("messages")
     .update({ status, provider_id: report.data?.email_id ?? null, error })
