@@ -92,3 +92,16 @@ export async function getGreenWebToken(ctx: BusinessContext): Promise<string | n
   const secrets = await loadSecrets(ctx)
   return secrets?.greenweb_token ? decryptSecret(secrets.greenweb_token) : null
 }
+
+/** Brevo's key and the address marketing emails come from. Null until Brevo is connected in Settings. */
+export async function getBrevoCredentials(ctx: BusinessContext): Promise<{ apiKey: string; from: string } | null> {
+  const secrets = await loadSecrets(ctx)
+  if (!secrets?.brevo_api_key || !ctx.business.marketing_email_from) return null
+  return { apiKey: decryptSecret(secrets.brevo_api_key), from: ctx.business.marketing_email_from }
+}
+
+/** Brevo sends this along with every report, so nobody else can send one. */
+export async function getBrevoWebhookToken(ctx: BusinessContext): Promise<string | null> {
+  const secrets = await loadSecrets(ctx)
+  return secrets?.brevo_webhook_token ? decryptSecret(secrets.brevo_webhook_token) : null
+}

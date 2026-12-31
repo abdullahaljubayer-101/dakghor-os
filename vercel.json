@@ -6,6 +6,10 @@
       "maxDuration": 300,
       "experimentalTriggers": [{ "type": "schedule/v1beta" }]
     },
+    "src/app/api/jobs/marketing/route.ts": {
+      "maxDuration": 300,
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+    },
     "src/app/api/jobs/payouts/route.ts": {
       "maxDuration": 300,
       "experimentalTriggers": [{ "type": "schedule/v1beta" }]
@@ -21,6 +25,11 @@
       "schedule": "30 */3 * * *",
       "timezone": "Asia/Dhaka",
       "function": "api/jobs/payouts"
+    },
+    "marketing": {
+      "schedule": "*/30 9-19 * * *",
+      "timezone": "Asia/Dhaka",
+      "function": "api/jobs/marketing"
     }
   }
 }

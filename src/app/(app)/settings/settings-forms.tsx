@@ -24,6 +24,7 @@ import { SHOPIFY_SCOPES } from "@/lib/integrations/shopify-scopes"
 import type { FormState } from "@/lib/validation"
 
 import {
+  saveBrevoAction,
   saveGreenWebAction,
   saveResendAction,
   saveShopifyAction,
@@ -55,6 +56,9 @@ interface SettingsData {
   hasResendKey: boolean
   greenWebConnected: boolean
   hasGreenWebToken: boolean
+  brevoConnected: boolean
+  marketingEmailFrom: string
+  hasBrevoKey: boolean
   logoUrl: string | null
   avatarUrl: string | null
 }
@@ -624,6 +628,51 @@ function integrationSections(business: SettingsData) {
               required
               hint="Its domain must be verified at Resend."
               error={s.fieldErrors?.orderEmailFrom}
+            />
+          </>
+        )}
+      </SettingsCard>
+
+      <SettingsCard
+        title="Brevo"
+        badge={<ConnectionBadge connected={business.brevoConnected} />}
+        description="Sends your marketing emails and reports who opened them or doesn't want them any more. The free plan allows 300 emails a day, so a bigger campaign goes out over several days."
+        action={saveBrevoAction}
+        submitLabel={business.brevoConnected ? "Save and test" : "Connect Brevo"}
+        intro={
+          <SetupSteps connected={business.brevoConnected}>
+            <li>
+              Open <ExternalLink href="https://app.brevo.com/settings/keys/api">API keys at Brevo</ExternalLink> and click{" "}
+              <b className="text-foreground">Generate a new API key</b>. Name it &ldquo;DakghorOS&rdquo;.
+            </li>
+            <li>
+              Copy the key into the box below, then click <b className="text-foreground">Connect Brevo</b>. Nothing is sent to
+              your customers.
+            </li>
+          </SetupSteps>
+        }
+      >
+        {(s) => (
+          <>
+            <FormField
+              id="brevoKey"
+              label="API key"
+              type="password"
+              autoComplete="off"
+              placeholder={business.hasBrevoKey ? "Saved. Leave empty to keep it." : ""}
+              required={!business.hasBrevoKey}
+              error={s.fieldErrors?.brevoKey}
+            />
+            <FormField
+              id="marketingEmailFrom"
+              label="Marketing emails come from"
+              type="email"
+              autoComplete="off"
+              placeholder="e.g. news@yourshop.com"
+              defaultValue={business.marketingEmailFrom}
+              required
+              hint="It must be a verified sender at Brevo."
+              error={s.fieldErrors?.marketingEmailFrom}
             />
           </>
         )}

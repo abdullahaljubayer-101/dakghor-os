@@ -56,7 +56,7 @@ function fillLines(text: string, details: Details): string {
     .join("\n")
 }
 
-const tidy = (text: string) => text.replace(/\n{3,}/g, "\n\n").trim()
+export const tidy = (text: string) => text.replace(/\n{3,}/g, "\n\n").trim()
 
 export const renderSms = (body: string, details: Details) => tidy(fillLines(body, details))
 
@@ -67,12 +67,12 @@ export function smsParts(text: string): { characters: number; parts: number } {
   return { characters: text.length, parts: text.length <= one ? 1 : Math.ceil(text.length / more) }
 }
 
-const escapeHtml = (s: string) =>
+export const escapeHtml = (s: string) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
 
 const taka = (n: number) => "Tk " + n.toLocaleString("en-US", { maximumFractionDigits: 2 })
 
-const inline = (text: string) =>
+export const inline = (text: string) =>
   escapeHtml(text)
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
     .replace(/https?:\/\/[^\s<]+/g, (url) => `<a href="${url}" style="color:#7a4a1e">${url}</a>`)
@@ -93,9 +93,9 @@ ${items
 </tr>
 </table>`
 
-const button = (url: string) => `
+export const button = (url: string, label: string) => `
 <table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 24px"><tr>
-<td style="border-radius:8px;background:#2b2320"><a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 24px;color:#ffffff;font-size:15px;font-weight:bold;text-decoration:none">Track your parcel</a></td>
+<td style="border-radius:8px;background:#2b2320"><a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 24px;color:#ffffff;font-size:15px;font-weight:bold;text-decoration:none">${escapeHtml(label)}</a></td>
 </tr></table>`
 
 export interface EmailShop {
@@ -135,7 +135,7 @@ export function renderEmail(
       const filled = tidy(fillLines(part, details))
       if (!filled) continue
       plain.push(filled.replace(/^# /gm, "").replace(/\*\*(.+?)\*\*/g, "$1"))
-      if (part.trim() === "{tracking}") html.push(button(filled))
+      if (part.trim() === "{tracking}") html.push(button(filled, "Track your parcel"))
       else if (filled.startsWith("# ")) {
         const [title, ...rest] = filled.split("\n")
         html.push(`<h1 style="margin:0 0 20px;font-size:24px;line-height:32px;font-weight:bold">${inline(title.slice(2))}</h1>`)
@@ -144,16 +144,24 @@ export function renderEmail(
     }
   }
 
-  const site = shop.website.replace(/^https?:\/\//, "").replace(/\/$/, "")
+  return {
+    subject,
+    text: [...plain, shopLine(shop)].join("\n\n"),
+    html: emailFrame({ subject, body: html.join("\n"), shop }),
+  }
+}
+
+const siteOf = (shop: EmailShop) => shop.website.replace(/^https?:\/\//, "").replace(/\/$/, "")
+const shopLine = (shop: EmailShop) => `${shop.name}${siteOf(shop) ? `\nhttps://${siteOf(shop)}` : ""}`
+
+/** The page around every email: your logo on top, the text on a white card and your shop's name below it. */
+export function emailFrame({ subject, body, shop, footer = "" }: { subject: string; body: string; shop: EmailShop; footer?: string }) {
+  const site = siteOf(shop)
   const siteLink = site ? `<a href="https://${escapeHtml(site)}" style="color:#75695e">${escapeHtml(site)}</a>` : ""
   const mark = shop.logoUrl
     ? `<img src="${escapeHtml(shop.logoUrl)}" width="64" height="64" alt="${escapeHtml(shop.name)}" style="display:block;margin:0 auto;border:0;border-radius:12px;font-size:20px;font-weight:bold">`
     : `<span style="font-size:20px;font-weight:bold">${escapeHtml(shop.name)}</span>`
-
-  return {
-    subject,
-    text: [...plain, `${shop.name}${site ? `\nhttps://${site}` : ""}`].join("\n\n"),
-    html: `<!doctype html>
+  return `<!doctype html>
 <html lang="en" dir="ltr">
 <head>
 <meta charset="utf-8">
@@ -164,14 +172,13 @@ export function renderEmail(
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f7f3ee"><tr><td align="center" style="padding:32px 12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;font-family:Arial,Helvetica,sans-serif;color:#2b2320">
 <tr><td align="center" style="padding:0 0 24px">${mark}</td></tr>
-<tr><td style="background:#ffffff;border-radius:16px;padding:32px 28px 12px">${html.join("\n")}</td></tr>
-<tr><td align="center" style="padding:24px 12px 0;color:#75695e;font-size:13px;line-height:20px">${escapeHtml(shop.name)}${siteLink ? `<br>${siteLink}` : ""}</td></tr>
+<tr><td style="background:#ffffff;border-radius:16px;padding:32px 28px 12px">${body}</td></tr>
+<tr><td align="center" style="padding:24px 12px 0;color:#75695e;font-size:13px;line-height:20px">${escapeHtml(shop.name)}${siteLink ? `<br>${siteLink}` : ""}${footer}</td></tr>
 </table>
 </td></tr></table>
 </body>
-</html>`,
-  }
+</html>`
 }
 
-const paragraph = (text: string) =>
+export const paragraph = (text: string) =>
   `<p style="margin:0 0 20px;font-size:15px;line-height:24px">${inline(text).replaceAll("\n", "<br>")}</p>`

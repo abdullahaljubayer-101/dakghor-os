@@ -7,6 +7,136 @@ export type Database = {
   }
   public: {
     Tables: {
+      marketing_contacts: {
+        Row: {
+          allowed_at: string | null
+          business_id: string
+          channel: string
+          contact: string
+          created_at: string
+          stop_reason: string | null
+          stopped_at: string | null
+          token: string
+        }
+        Insert: {
+          allowed_at?: string | null
+          business_id: string
+          channel: string
+          contact: string
+          created_at?: string
+          stop_reason?: string | null
+          stopped_at?: string | null
+          token?: string
+        }
+        Update: Partial<Database["public"]["Tables"]["marketing_contacts"]["Insert"]>
+        Relationships: []
+      }
+      campaigns: {
+        Row: {
+          audience: string
+          business_id: string
+          created_at: string
+          email_body: string
+          email_subject: string
+          finished_at: string | null
+          id: string
+          max_people: number | null
+          name: string
+          picked: string[]
+          problem: string | null
+          scheduled_at: string | null
+          sms_body: string
+          sms_without_email: boolean
+          started_at: string | null
+          status: string
+          updated_at: string
+          use_email: boolean
+          use_sms: boolean
+        }
+        Insert: {
+          audience?: string
+          business_id: string
+          created_at?: string
+          email_body?: string
+          email_subject?: string
+          finished_at?: string | null
+          id?: string
+          max_people?: number | null
+          name: string
+          picked?: string[]
+          problem?: string | null
+          scheduled_at?: string | null
+          sms_body?: string
+          sms_without_email?: boolean
+          started_at?: string | null
+          status?: string
+          updated_at?: string
+          use_email?: boolean
+          use_sms?: boolean
+        }
+        Update: Partial<Database["public"]["Tables"]["campaigns"]["Insert"]>
+        Relationships: []
+      }
+      campaign_batches: {
+        Row: {
+          brevo_campaign_id: number | null
+          business_id: string
+          campaign_id: string
+          created_at: string
+          id: string
+          sent_at: string | null
+        }
+        Insert: {
+          brevo_campaign_id?: number | null
+          business_id: string
+          campaign_id: string
+          created_at?: string
+          id?: string
+          sent_at?: string | null
+        }
+        Update: Partial<Database["public"]["Tables"]["campaign_batches"]["Insert"]>
+        Relationships: []
+      }
+      campaign_recipients: {
+        Row: {
+          batch_id: string | null
+          business_id: string
+          campaign_id: string
+          channel: string
+          claimed_at: string | null
+          clicked_at: string | null
+          contact: string
+          error: string | null
+          id: string
+          name: string
+          opened_at: string | null
+          position: number
+          sent_at: string | null
+          shopify_customer_id: number | null
+          status: string
+          stopped_at: string | null
+        }
+        Insert: {
+          batch_id?: string | null
+          business_id: string
+          campaign_id: string
+          channel: string
+          claimed_at?: string | null
+          clicked_at?: string | null
+          contact: string
+          error?: string | null
+          id?: string
+          name?: string
+          opened_at?: string | null
+          position: number
+          sent_at?: string | null
+          shopify_customer_id?: number | null
+          status?: string
+          stopped_at?: string | null
+        }
+        Update: Partial<Database["public"]["Tables"]["campaign_recipients"]["Insert"]>
+        Relationships: []
+      }
       customers: {
         Row: {
           id: string
@@ -56,6 +186,8 @@ export type Database = {
           resend_api_key: string | null
           resend_webhook_secret: string | null
           greenweb_token: string | null
+          brevo_api_key: string | null
+          brevo_webhook_token: string | null
           updated_at: string
         }
         Insert: {
@@ -66,6 +198,8 @@ export type Database = {
           resend_api_key?: string | null
           resend_webhook_secret?: string | null
           greenweb_token?: string | null
+          brevo_api_key?: string | null
+          brevo_webhook_token?: string | null
           updated_at?: string
         }
         Update: {
@@ -76,6 +210,8 @@ export type Database = {
           resend_api_key?: string | null
           resend_webhook_secret?: string | null
           greenweb_token?: string | null
+          brevo_api_key?: string | null
+          brevo_webhook_token?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -208,6 +344,8 @@ export type Database = {
           owner_name: string
           resend_connected: boolean
           greenweb_connected: boolean
+          brevo_connected: boolean
+          marketing_email_from: string | null
           shopify_client_id: string | null
           shopify_connected: boolean
           shopify_last_order_created_at: string | null
@@ -231,6 +369,8 @@ export type Database = {
           order_email_from?: string | null
           resend_connected?: boolean
           greenweb_connected?: boolean
+          brevo_connected?: boolean
+          marketing_email_from?: string | null
           shopify_client_id?: string | null
           shopify_connected?: boolean
           shopify_last_order_created_at?: string | null
@@ -254,6 +394,8 @@ export type Database = {
           order_email_from?: string | null
           resend_connected?: boolean
           greenweb_connected?: boolean
+          brevo_connected?: boolean
+          marketing_email_from?: string | null
           shopify_client_id?: string | null
           shopify_connected?: boolean
           shopify_last_order_created_at?: string | null
@@ -756,6 +898,25 @@ export type Database = {
       }
     }
     Views: {
+      campaign_results: {
+        Row: {
+          amount: number
+          business_id: string
+          campaign_id: string
+          channel: string
+          clicked: number
+          complained: number
+          delivered: number
+          failed: number
+          opened: number
+          orders: number
+          people: number
+          sent: number
+          stopped: number
+          waiting: number
+        }
+        Relationships: []
+      }
       order_money_to_send: {
         Row: {
           order_id: string
@@ -921,6 +1082,26 @@ export type Database = {
       settle_stock: { Args: { business: string; levels: Json; move_kind?: string; for_order?: string }; Returns: number }
       sync_products: { Args: { business: string; rows: Json; everything?: boolean }; Returns: number }
       link_order_customers: { Args: { business: string; links: Json }; Returns: number }
+      marketing_reach: {
+        Args: { business: string }
+        Returns: { audience: string; emails: number; phones: number; phones_without_email: number }[]
+      }
+      marketing_people: {
+        Args: { business: string; who: string; picked?: string[] }
+        Returns: {
+          channel: string
+          contact: string
+          name: string
+          shopify_customer_id: number | null
+          has_email: boolean
+          last_order_at: string | null
+        }[]
+      }
+      start_campaign: { Args: { campaign: string }; Returns: boolean }
+      take_recipients: {
+        Args: { campaign: string; on_channel: string; how_many: number; in_batch?: string }
+        Returns: { id: string; contact: string; name: string; token: string | null }[]
+      }
       split_payout_charges: { Args: { payout: string }; Returns: undefined }
     }
     Enums: {
@@ -953,3 +1134,6 @@ export type PurchaseListRow = Database["public"]["Views"]["purchase_list"]["Row"
 export type CustomerListRow = Database["public"]["Views"]["customer_list"]["Row"]
 export type OrderEventRow = Database["public"]["Tables"]["order_events"]["Row"]
 export type MessageRow = Database["public"]["Tables"]["messages"]["Row"]
+export type CampaignRow = Database["public"]["Tables"]["campaigns"]["Row"]
+export type CampaignRecipientRow = Database["public"]["Tables"]["campaign_recipients"]["Row"]
+export type CampaignResultRow = Database["public"]["Views"]["campaign_results"]["Row"]

@@ -297,3 +297,16 @@ export async function matchOrderCustomer(
   return target
 }
 
+/** Tells Shopify that a customer doesn't want marketing emails or SMS any more. */
+export async function recordMarketingStop(creds: ShopifyCredentials, token: string, id: number, channel: "email" | "sms"): Promise<void> {
+  const kind = channel === "email" ? "Email" : "Sms"
+  const data = await graphql<{ saved: { userErrors: Errors } }>(
+    creds,
+    token,
+    `mutation StopMarketing($input: Customer${kind}MarketingConsentUpdateInput!) {
+      saved: customer${kind}MarketingConsentUpdate(input: $input) { userErrors { message } }
+    }`,
+    { input: { customerId: customerGid(id), [`${channel}MarketingConsent`]: { marketingState: "UNSUBSCRIBED" } } },
+  )
+  userErrors(data.saved.userErrors)
+}

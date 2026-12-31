@@ -1,4 +1,4 @@
-import { BadgePercentIcon, BellIcon, BoxesIcon, LayoutDashboardIcon, PackageIcon, SettingsIcon, ShoppingCartIcon, UsersIcon, WalletIcon, type LucideIcon } from "lucide-react"
+import { BadgePercentIcon, BellIcon, BoxesIcon, LayoutDashboardIcon, MegaphoneIcon, PackageIcon, SettingsIcon, ShoppingCartIcon, UsersIcon, WalletIcon, type LucideIcon } from "lucide-react"
 
 export interface NavItem {
   href: string
@@ -26,6 +26,7 @@ export const NAV: NavSection[] = [
       { href: "/inventory", label: "Inventory", icon: BoxesIcon },
       { href: "/discounts", label: "Discounts", icon: BadgePercentIcon },
       { href: "/notifications", label: "Notifications", icon: BellIcon },
+      { href: "/marketing", label: "Marketing", icon: MegaphoneIcon },
       { href: "/finance", label: "Finance", icon: WalletIcon },
     ],
   },

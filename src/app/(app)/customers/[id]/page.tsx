@@ -9,18 +9,20 @@ import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { requireBusiness } from "@/lib/dal"
-import { formatTaka } from "@/lib/orders"
+import { formatTaka, normalizeBdPhone } from "@/lib/orders"
 
 import { CustomerOrders } from "../../orders/[id]/customer-orders"
 import { Info } from "../../orders/[id]/info"
 import { CustomerForm, DeleteCustomer } from "../customer-form"
+import { MarketingButton } from "./marketing"
 
 export const metadata: Metadata = { title: "Customer" }
 
-const MARKETING: Record<string, string> = {
-  SUBSCRIBED: "Subscribed",
-  UNSUBSCRIBED: "Unsubscribed",
-  PENDING: "Waiting for their confirmation",
+const STOPPED: Record<string, string> = {
+  customer: "Stopped by the customer",
+  owner: "Stopped by you",
+  bounced: "Off, because the address doesn't accept emails",
+  spam: "Off, because they marked an email as spam",
 }
 const dateFmt = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "Asia/Dhaka" })
 
@@ -47,6 +49,15 @@ async function CustomerDetail({ params }: { params: PageProps<"/customers/[id]">
   const { supabase, business } = await requireBusiness()
   const { data: customer } = await supabase.from("customer_list").select("*").eq("business_id", business.id).eq("id", id).maybeSingle()
   if (!customer) notFound()
+  const email = customer.email?.trim().toLowerCase() || null
+  // The same number a campaign would use.
+  const phone = [customer.phone, customer.address_phone].map(normalizeBdPhone).find(Boolean) ?? null
+  const { data: marketing, error: marketingError } = await supabase
+    .from("marketing_contacts")
+    .select("channel, stopped_at, stop_reason, allowed_at")
+    .eq("business_id", business.id)
+    .in("contact", [email, phone].filter((c) => c !== null))
+  if (marketingError) throw new Error(marketingError.message)
 
   return (
     <div className="grid gap-4 lg:grid-cols-[1fr_340px] lg:items-start">
@@ -76,7 +87,28 @@ async function CustomerDetail({ params }: { params: PageProps<"/customers/[id]">
             {customer.address_phone && customer.address_phone !== customer.phone && (
               <Info label="Phone number of the address" value={<Phone value={customer.address_phone} />} />
             )}
-            <Info label="Marketing emails" value={MARKETING[customer.email_marketing] ?? "Not subscribed"} />
+            {([
+              { channel: "email", label: "Marketing emails", contact: email, inShopify: customer.email_marketing },
+              { channel: "sms", label: "Marketing SMS", contact: phone, inShopify: customer.sms_marketing },
+            ] as const).map(({ channel, label, contact, inShopify }) => {
+              if (!contact) return null
+              const row = marketing.find((m) => m.channel === channel)
+              const stopped = Boolean(row?.stopped_at) || (inShopify === "UNSUBSCRIBED" && !row?.allowed_at)
+              // Brevo remembers these itself and won't send to them again.
+              const final = channel === "email" && ["customer", "bounced", "spam"].includes(row?.stop_reason ?? "")
+              return (
+                <Info
+                  key={channel}
+                  label={label}
+                  value={
+                    <span className="flex flex-wrap items-center gap-2">
+                      {stopped ? (STOPPED[row?.stop_reason ?? ""] ?? "Stopped in Shopify") : "On"}
+                      {!final && <MarketingButton channel={channel} contact={contact} stopped={stopped} />}
+                    </span>
+                  }
+                />
+              )
+            })}
             {customer.note && <Info label="Note" value={customer.note} className="sm:col-span-2" />}
             {customer.tags.length > 0 && (
               <Info

@@ -3,10 +3,12 @@
 import { headers } from "next/headers"
 import { refresh } from "next/cache"
 import { createClient as createSupabaseClient } from "@supabase/supabase-js"
+import { randomBytes } from "node:crypto"
 import { z } from "zod"
 
 import { encryptSecret } from "@/lib/crypto"
 import {
+  getBrevoCredentials,
   getGreenWebToken,
   getResendCredentials,
   getResendWebhookSecret,
@@ -14,6 +16,7 @@ import {
   getSteadfastCredentials,
   requireBusiness,
 } from "@/lib/dal"
+import { BrevoError, checkBrevo, connectBrevoReports } from "@/lib/integrations/brevo"
 import { getSmsBalance, GreenWebError } from "@/lib/integrations/greenweb"
 import { checkSender, connectReports, ResendError } from "@/lib/integrations/resend"
 import { getShopName, normalizeStoreDomain, ShopifyError } from "@/lib/integrations/shopify"
@@ -264,6 +267,52 @@ export async function saveResendAction(_prev: FormState, formData: FormData): Pr
 
   refresh()
   return { success: `Connected to Resend. Order emails come from ${parsed.data.orderEmailFrom}.` }
+}
+
+// ---------- Brevo ----------
+
+const brevoSchema = z.object({
+  brevoKey: z.string().trim().max(200),
+  marketingEmailFrom: z.email("Enter a valid email address.").trim().toLowerCase(),
+})
+
+export async function saveBrevoAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const parsed = brevoSchema.safeParse(Object.fromEntries(formData))
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) }
+
+  const ctx = await requireBusiness()
+  const apiKey = parsed.data.brevoKey || (await getBrevoCredentials(ctx))?.apiKey
+  if (!apiKey) return { fieldErrors: { brevoKey: "Enter the API key." } }
+  // The key for sending through a mail program looks alike, but the API refuses it.
+  if (/^xsmtpsib-/.test(apiKey)) return { fieldErrors: { brevoKey: "This is an SMTP key. Copy one from the API keys tab, it starts with xkeysib." } }
+
+  // Brevo can only report to the live app, so a copy on your own computer leaves the reports alone.
+  const host = process.env.VERCEL_ENV === "production" ? process.env.VERCEL_PROJECT_PRODUCTION_URL : null
+  const webhookToken = host ? randomBytes(32).toString("hex") : null
+  let left: number | null
+  try {
+    ;({ left } = await checkBrevo(apiKey, parsed.data.marketingEmailFrom))
+    // Saved before Brevo starts using it, so no report is refused.
+    const { error: secretError } = await ctx.supabase.from("business_secrets").upsert({
+      business_id: ctx.business.id,
+      brevo_api_key: encryptSecret(apiKey),
+      ...(webhookToken ? { brevo_webhook_token: encryptSecret(webhookToken) } : {}),
+    })
+    if (secretError) return { error: secretError.message }
+    if (host && webhookToken) await connectBrevoReports(apiKey, `https://${host}/api/webhooks/brevo`, webhookToken)
+  } catch (e) {
+    return { error: e instanceof BrevoError ? e.message : "Could not connect to Brevo." }
+  }
+  const { error } = await ctx.supabase
+    .from("businesses")
+    .update({ brevo_connected: true, marketing_email_from: parsed.data.marketingEmailFrom })
+    .eq("id", ctx.business.id)
+  if (error) return { error: error.message }
+
+  refresh()
+  return {
+    success: `Connected to Brevo. Marketing emails come from ${parsed.data.marketingEmailFrom}.` + (left === null ? "" : ` ${left} free emails left today.`),
+  }
 }
 
 // ---------- Green Web ----------

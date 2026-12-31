@@ -3,8 +3,8 @@ import { NextResponse, type NextRequest } from "next/server"
 
 import type { Database } from "@/lib/database.types"
 
-// Webhooks carry no session: their route checks the sender's signature instead.
-const PUBLIC_PATHS = ["/login", "/auth", "/forgot-password", "/api/webhooks"]
+// Webhooks carry no session: their route checks the sender's signature instead. /stop is for customers.
+const PUBLIC_PATHS = ["/login", "/auth", "/forgot-password", "/api/webhooks", "/stop"]
 
 /** Refreshes the Supabase session cookie and redirects signed-out visitors to the login page. */
 export async function updateSession(request: NextRequest) {

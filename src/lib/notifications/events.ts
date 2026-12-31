@@ -246,7 +246,7 @@ If it hasn't arrived, reply to this email and we'll check it.`,
 
 export const findEvent = (id: unknown) => EVENTS.find((e) => e.id === id) ?? null
 /** For the history, where an event may no longer exist. */
-export const eventLabel = (id: string) => findEvent(id)?.label ?? id
+export const eventLabel = (id: string) => findEvent(id)?.label ?? (id === "campaign" ? "Campaign" : id)
 
 export const defaultText = (event: NotificationEvent, channel: Channel) =>
   channel === "sms" ? { subject: "", body: event.sms } : (event.email ?? { subject: "", body: "" })
