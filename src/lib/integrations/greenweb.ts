@@ -57,6 +57,10 @@ export interface SmsBalance {
 export async function getSmsBalance(token: string): Promise<SmsBalance> {
   const answers = await request("/g_api.php", { token, balance: "", expiry: "", json: "" })
   const balance = Number.parseFloat((find(answers, "balance") ?? "").replace(/[^\d.-]/g, ""))
+  if (!Number.isFinite(balance)) {
+    // Only its shape: no token, no numbers.
+    console.warn("[sms] balance not found in", JSON.stringify(answers).replaceAll(token, "<token>").replace(/\d/g, "9").slice(0, 500))
+  }
   return { balance: Number.isFinite(balance) ? balance : null, expiry: find(answers, "expiry") }
 }
 
