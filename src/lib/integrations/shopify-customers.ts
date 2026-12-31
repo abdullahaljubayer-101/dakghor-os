@@ -300,13 +300,30 @@ export async function matchOrderCustomer(
 /** Tells Shopify that a customer doesn't want marketing emails or SMS any more. */
 export async function recordMarketingStop(creds: ShopifyCredentials, token: string, id: number, channel: "email" | "sms"): Promise<void> {
   const kind = channel === "email" ? "Email" : "Sms"
-  const data = await graphql<{ saved: { userErrors: Errors } }>(
+  const data = await graphql<{
+    saved: { customer: { email?: { state: string } | null; phone?: { sms: { state: string } | null } | null } | null; userErrors: Errors }
+  }>(
     creds,
     token,
     `mutation StopMarketing($input: Customer${kind}MarketingConsentUpdateInput!) {
-      saved: customer${kind}MarketingConsentUpdate(input: $input) { userErrors { message } }
+      saved: customer${kind}MarketingConsentUpdate(input: $input) {
+        customer { ${channel === "email" ? "email: defaultEmailAddress { state: marketingState }" : "phone: defaultPhoneNumber { sms: smsMarketingConsent { state } }"} }
+        userErrors { message }
+      }
     }`,
-    { input: { customerId: customerGid(id), [`${channel}MarketingConsent`]: { marketingState: "UNSUBSCRIBED" } } },
+    {
+      input: {
+        customerId: customerGid(id),
+        // Without the level and the time, Shopify ignores this for someone who never signed up, and gives no error.
+        [`${channel}MarketingConsent`]: {
+          marketingState: "UNSUBSCRIBED",
+          marketingOptInLevel: "SINGLE_OPT_IN",
+          consentUpdatedAt: new Date().toISOString(),
+        },
+      },
+    },
   )
   userErrors(data.saved.userErrors)
+  const state = channel === "email" ? data.saved.customer?.email?.state : data.saved.customer?.phone?.sms?.state
+  if (state !== "UNSUBSCRIBED") throw new Error(`Shopify still says ${state ?? "nothing"} for this customer.`)
 }
