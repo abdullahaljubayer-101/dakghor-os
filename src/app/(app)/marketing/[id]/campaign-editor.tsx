@@ -28,6 +28,7 @@ import {
   STOP_HOST,
   type Audience,
 } from "@/lib/marketing/content"
+import { thumb } from "@/lib/inventory"
 import { BODY_MAX, SUBJECT_MAX } from "@/lib/notifications/events"
 import type { EmailShop } from "@/lib/notifications/render"
 import { formatTaka } from "@/lib/orders"
@@ -88,7 +89,8 @@ export function CampaignEditor({
   const [saving, startSaving] = useTransition()
   const [confirming, setConfirming] = useState(false)
   const set = (change: Partial<CampaignInput>) => setC((now) => ({ ...now, ...change }))
-  const body = useRef<HTMLTextAreaElement>(null)
+  /** Where the cursor was in the email. Null until you click in it. */
+  const cursor = useRef<number | null>(null)
 
   const audience = c.audience as Audience
   const { picked, wrong } = readPicked(c.picked)
@@ -112,12 +114,14 @@ export function CampaignEditor({
     (c.use_sms && !STOP_HOST ? "The stop link for SMS still has to be set up." : null) ??
     (emails + texts === 0 ? "Nobody in this group can get it." : null)
 
-  /** Puts text on lines of its own where the cursor is. */
+  /** Puts text on lines of its own where the cursor is, or at the end. */
   function insert(block: string) {
-    const at = body.current?.selectionStart ?? c.email_body.length
+    const at = cursor.current ?? c.email_body.length
     const before = c.email_body.slice(0, at).trimEnd()
     const after = c.email_body.slice(at).trimStart()
     set({ email_body: [before, block, after].filter(Boolean).join("\n\n") })
+    // The next product goes below this one.
+    if (cursor.current !== null) cursor.current = before.length + block.length + (before ? 2 : 0)
   }
   const site = shop.website.replace(/^https?:\/\//, "").replace(/\/$/, "")
   const email = renderCampaignEmail(c, shop, { name: "Nusrat Jahan", stop: "#" })
@@ -212,11 +216,11 @@ export function CampaignEditor({
                 <Label htmlFor="email-body">Message</Label>
                 <textarea
                   id="email-body"
-                  ref={body}
                   rows={16}
                   value={c.email_body}
                   maxLength={BODY_MAX.email}
                   onChange={(e) => set({ email_body: e.target.value })}
+                  onBlur={(e) => (cursor.current = e.target.selectionStart)}
                   className={TEXTAREA}
                 />
                 <Problem text={emailProblem(c)} />
@@ -231,7 +235,7 @@ export function CampaignEditor({
                 onPick={(p) =>
                   insert(
                     [
-                      p.image_url && `![${p.title.replace(/[[\]]/g, "")}](${p.image_url})`,
+                      p.image_url && `![${p.title.replace(/[[\]]/g, "")}](${thumb(p.image_url, 1008)})`,
                       `**${p.title.replaceAll("*", "")}**\n${formatTaka(Number(p.price))}`,
                       site && `[View it in the shop](https://${site}/products/${p.handle})`,
                     ]
