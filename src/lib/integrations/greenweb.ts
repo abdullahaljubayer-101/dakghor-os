@@ -37,13 +37,10 @@ async function request(path: string, params: Record<string, string>, unclear = "
   return answers
 }
 
-/** Finds a value by its name, wherever Green Web put it in the answer. */
-function find(answers: Answer[], name: string): string | null {
-  for (const a of answers) {
-    const key = Object.keys(a).find((k) => k.toLowerCase() === name)
-    if (key && a[key] !== null && a[key] !== "") return String(a[key])
-  }
-  return null
+/** Green Web answers each question on its own: { action: "balance", response: "1392.14" }. */
+function find(answers: Answer[], action: string): string | null {
+  const response = answers.find((a) => a.action === action)?.response
+  return response === undefined || response === null || response === "" ? null : String(response)
 }
 
 export interface SmsBalance {
