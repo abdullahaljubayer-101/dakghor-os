@@ -5,11 +5,13 @@ import { notFound } from "next/navigation"
 import { Suspense } from "react"
 import { z } from "zod"
 
+import { MessageList } from "@/components/message-list"
 import { OrderStatusBadge, PaymentStatusBadge } from "@/components/status-badges"
 import { buttonVariants } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { requireBusiness } from "@/lib/dal"
+import { suggestEmail } from "@/lib/email-check"
 import { formatTaka, isOldOrder, orderEditable, orderItems, steadfastChanges, steadfastConsignmentUrl } from "@/lib/orders"
 import { cn } from "@/lib/utils"
 
@@ -55,9 +57,10 @@ async function OrderDetail({ params }: { params: PageProps<"/orders/[id]">["para
   if (!z.uuid().safeParse(id).success) notFound()
 
   const { supabase, business } = await requireBusiness()
-  const [{ data: order }, { data: money }] = await Promise.all([
+  const [{ data: order }, { data: money }, { data: messages }] = await Promise.all([
     supabase.from("orders").select("*").eq("id", id).maybeSingle(),
     supabase.from("order_money").select("*").eq("order_id", id).maybeSingle(),
+    supabase.from("messages").select("*").eq("order_id", id).order("created_at", { ascending: false }),
   ])
   if (!order) notFound()
   const { data: customer } = order.shopify_customer_id
@@ -71,6 +74,7 @@ async function OrderDetail({ params }: { params: PageProps<"/orders/[id]">["para
 
   const items = orderItems(order)
   const old = isOldOrder(order)
+  const meantEmail = old ? null : suggestEmail(order.email)
   const changes = steadfastChanges(order)
   const company = { name: business.name, website: business.website ?? "", footer: business.invoice_footer ?? "" }
 
@@ -116,9 +120,16 @@ async function OrderDetail({ params }: { params: PageProps<"/orders/[id]">["para
               label="Email"
               value={
                 order.email ? (
-                  <a href={`mailto:${order.email}`} className="underline-offset-4 hover:underline">
-                    {order.email}
-                  </a>
+                  <>
+                    <a href={`mailto:${order.email}`} className="underline-offset-4 hover:underline">
+                      {order.email}
+                    </a>
+                    {meantEmail && (
+                      <p className="mt-0.5 text-xs text-amber-700">
+                        This looks like a typing mistake. Did they mean {meantEmail}? Press Edit to correct it.
+                      </p>
+                    )}
+                  </>
                 ) : null
               }
               className="sm:col-span-2"
@@ -165,6 +176,22 @@ async function OrderDetail({ params }: { params: PageProps<"/orders/[id]">["para
             {old ? <OldOrderAmounts order={order} /> : <OrderAmounts order={order} />}
           </CardContent>
         </Card>
+        {!old && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Messages</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {messages?.length ? (
+                <MessageList messages={messages} />
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  DakghorOS sent no email or SMS for this order. Shopify&apos;s own emails aren&apos;t listed here.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+        )}
         <CustomerOrders
           title="Other orders of this customer"
           customerId={order.shopify_customer_id}

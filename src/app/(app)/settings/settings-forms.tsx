@@ -24,6 +24,7 @@ import { SHOPIFY_SCOPES } from "@/lib/integrations/shopify-scopes"
 import type { FormState } from "@/lib/validation"
 
 import {
+  saveResendAction,
   saveShopifyAction,
   saveSteadfastAction,
   sendPasswordResetAction,
@@ -48,6 +49,9 @@ interface SettingsData {
   steadfastConnected: boolean
   hasShopifySecret: boolean
   hasSteadfastKeys: boolean
+  resendConnected: boolean
+  orderEmailFrom: string
+  hasResendKey: boolean
   logoUrl: string | null
   avatarUrl: string | null
 }
@@ -568,6 +572,55 @@ function integrationSections(business: SettingsData) {
               placeholder={business.hasSteadfastKeys ? "Saved. Leave empty to keep it." : ""}
               required={!business.hasSteadfastKeys}
               error={s.fieldErrors?.secretKey}
+            />
+          </>
+        )}
+      </SettingsCard>
+
+      <SettingsCard
+        title="Resend"
+        badge={<ConnectionBadge connected={business.resendConnected} />}
+        description="Sends your order emails and reports which ones arrived. The free plan allows 100 emails a day, and your replies from Gmail count too."
+        action={saveResendAction}
+        submitLabel={business.resendConnected ? "Save and test" : "Connect Resend"}
+        intro={
+          <SetupSteps connected={business.resendConnected}>
+            <li>
+              Open <ExternalLink href="https://resend.com/api-keys">API keys at Resend</ExternalLink> and click{" "}
+              <b className="text-foreground">Create API key</b>.
+            </li>
+            <li>
+              Name it &ldquo;DakghorOS&rdquo; and choose <b className="text-foreground">Full access</b>. With sending access
+              only, DakghorOS can&apos;t see whether an email arrived.
+            </li>
+            <li>
+              Copy the key into the box below, then click <b className="text-foreground">Connect Resend</b>. Keep the key you
+              use in Gmail: this is a second one.
+            </li>
+          </SetupSteps>
+        }
+      >
+        {(s) => (
+          <>
+            <FormField
+              id="resendKey"
+              label="API key"
+              type="password"
+              autoComplete="off"
+              placeholder={business.hasResendKey ? "Saved. Leave empty to keep it." : ""}
+              required={!business.hasResendKey}
+              error={s.fieldErrors?.resendKey}
+            />
+            <FormField
+              id="orderEmailFrom"
+              label="Order emails come from"
+              type="email"
+              autoComplete="off"
+              placeholder="e.g. orders@yourshop.com"
+              defaultValue={business.orderEmailFrom}
+              required
+              hint="Its domain must be verified at Resend."
+              error={s.fieldErrors?.orderEmailFrom}
             />
           </>
         )}

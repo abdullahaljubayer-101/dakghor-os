@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { useState, useTransition } from "react"
 
 import { showResult } from "@/components/action-result"
+import { EmailHint } from "@/components/email-hint"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
@@ -86,6 +87,7 @@ export function CustomerForm({ customer }: { customer?: CustomerListRow }) {
                     maxLength={f.max}
                     autoComplete="off"
                   />
+                  {f.key === "email" && <EmailHint email={value.email} onUse={(email) => setValue({ ...value, email })} />}
                 </div>
               ))}
             </div>

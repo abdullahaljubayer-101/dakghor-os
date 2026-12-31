@@ -6,7 +6,14 @@ import { createClient as createSupabaseClient } from "@supabase/supabase-js"
 import { z } from "zod"
 
 import { encryptSecret } from "@/lib/crypto"
-import { getShopifyCredentials, getSteadfastCredentials, requireBusiness } from "@/lib/dal"
+import {
+  getResendCredentials,
+  getResendWebhookSecret,
+  getShopifyCredentials,
+  getSteadfastCredentials,
+  requireBusiness,
+} from "@/lib/dal"
+import { checkSender, connectReports, ResendError } from "@/lib/integrations/resend"
 import { getShopName, normalizeStoreDomain, ShopifyError } from "@/lib/integrations/shopify"
 import { getBalance, SteadfastError } from "@/lib/integrations/steadfast"
 import { runBackup } from "@/lib/jobs/backup"
@@ -211,6 +218,50 @@ export async function saveSteadfastAction(_prev: FormState, formData: FormData):
 
   refresh()
   return { success: `Connected to Steadfast. Current balance: Tk ${balance.toLocaleString("en-US")}.` }
+}
+
+// ---------- Resend ----------
+
+const resendSchema = z.object({
+  resendKey: z.string().trim().max(200),
+  orderEmailFrom: z.email("Enter a valid email address.").trim().toLowerCase(),
+})
+
+export async function saveResendAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const parsed = resendSchema.safeParse(Object.fromEntries(formData))
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) }
+
+  const ctx = await requireBusiness()
+  const apiKey = parsed.data.resendKey || (await getResendCredentials(ctx))?.apiKey
+  if (!apiKey) return { fieldErrors: { resendKey: "Enter the API key." } }
+
+  // Resend can only report to the live app, so a copy on your own computer leaves the reports alone.
+  const host = process.env.VERCEL_ENV === "production" ? process.env.VERCEL_PROJECT_PRODUCTION_URL : null
+  let webhookSecret: string | null = null
+  try {
+    await checkSender(apiKey, parsed.data.orderEmailFrom)
+    if (host) {
+      const hasSecret = Boolean(await getResendWebhookSecret(ctx))
+      webhookSecret = await connectReports(apiKey, `https://${host}/api/webhooks/resend`, hasSecret)
+    }
+  } catch (e) {
+    return { error: e instanceof ResendError ? e.message : "Could not connect to Resend." }
+  }
+
+  const { error: secretError } = await ctx.supabase.from("business_secrets").upsert({
+    business_id: ctx.business.id,
+    resend_api_key: encryptSecret(apiKey),
+    ...(webhookSecret ? { resend_webhook_secret: encryptSecret(webhookSecret) } : {}),
+  })
+  if (secretError) return { error: secretError.message }
+  const { error } = await ctx.supabase
+    .from("businesses")
+    .update({ resend_connected: true, order_email_from: parsed.data.orderEmailFrom })
+    .eq("id", ctx.business.id)
+  if (error) return { error: error.message }
+
+  refresh()
+  return { success: `Connected to Resend. Order emails come from ${parsed.data.orderEmailFrom}.` }
 }
 
 // ---------- Profile picture and business logo ----------

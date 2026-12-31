@@ -1,5 +1,6 @@
 "use client"
 
+import { EmailHint } from "@/components/email-hint"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 
@@ -38,6 +39,7 @@ export function CustomerFields({ value, onChange }: { value: CustomerInput; onCh
       <div className="grid content-start gap-1.5">
         <Label htmlFor="customer-email">Email (optional)</Label>
         <Input {...field("email")} type="email" autoComplete="off" />
+        <EmailHint email={value.email} onUse={(email) => onChange({ ...value, email })} />
         <p className="text-xs text-muted-foreground">Order updates go here. Without it the customer gets none.</p>
       </div>
       <div className="grid gap-1.5 sm:col-span-2">

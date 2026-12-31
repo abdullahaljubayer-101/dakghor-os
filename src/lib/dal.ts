@@ -73,3 +73,16 @@ export async function getSteadfastCredentials(ctx: BusinessContext): Promise<Ste
     secretKey: decryptSecret(secrets.steadfast_secret_key),
   }
 }
+
+/** Resend's key and the address order emails come from. Null until Resend is connected in Settings. */
+export async function getResendCredentials(ctx: BusinessContext): Promise<{ apiKey: string; from: string } | null> {
+  const secrets = await loadSecrets(ctx)
+  if (!secrets?.resend_api_key || !ctx.business.order_email_from) return null
+  return { apiKey: decryptSecret(secrets.resend_api_key), from: ctx.business.order_email_from }
+}
+
+/** Signs Resend's delivery reports. */
+export async function getResendWebhookSecret(ctx: BusinessContext): Promise<string | null> {
+  const secrets = await loadSecrets(ctx)
+  return secrets?.resend_webhook_secret ? decryptSecret(secrets.resend_webhook_secret) : null
+}

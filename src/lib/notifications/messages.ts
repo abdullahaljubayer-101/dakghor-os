@@ -1,0 +1,103 @@
+import "server-only"
+
+import type { BusinessContext } from "@/lib/dal"
+import { ResendError, sendEmail } from "@/lib/integrations/resend"
+
+/** From the first to the last thing that can happen, so a report that comes in late never turns a message back. */
+export const MESSAGE_STATUSES = ["sending", "sent", "delayed", "delivered", "failed", "bounced", "complained"] as const
+export type MessageStatus = (typeof MESSAGE_STATUSES)[number]
+
+const before = (status: MessageStatus) => MESSAGE_STATUSES.slice(0, MESSAGE_STATUSES.indexOf(status))
+
+/** Sends one email and keeps it in the history, also when it fails. */
+export async function deliverEmail(
+  ctx: BusinessContext,
+  creds: { apiKey: string; from: string },
+  message: { event: string; orderId: string | null; to: string; subject: string; html: string; text: string; isTest?: boolean },
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { data: row, error } = await ctx.supabase
+    .from("messages")
+    .insert({
+      business_id: ctx.business.id,
+      order_id: message.orderId,
+      event: message.event,
+      channel: "email",
+      recipient: message.to,
+      subject: message.subject,
+      body: message.text,
+      is_test: message.isTest ?? false,
+    })
+    .select("id")
+    .single()
+  if (error) return { ok: false, error: error.message }
+
+  try {
+    const providerId = await sendEmail(creds.apiKey, {
+      messageId: row.id,
+      from: creds.from,
+      fromName: ctx.business.name,
+      to: message.to,
+      subject: message.subject,
+      html: message.html,
+      text: message.text,
+    })
+    // Resend's first report can be faster than this, so only a message that is still "sending" moves on.
+    const { error: saveError } = await ctx.supabase
+      .from("messages")
+      .update({ status: "sent", provider_id: providerId })
+      .eq("id", row.id)
+      .eq("status", "sending")
+    if (saveError) console.error("[messages] could not save that it was sent", saveError)
+    return { ok: true }
+  } catch (e) {
+    const reason = e instanceof ResendError ? e.message : "Could not send the email."
+    if (!(e instanceof ResendError)) console.error("[messages]", e)
+    await ctx.supabase.from("messages").update({ status: "failed", error: reason }).eq("id", row.id)
+    return { ok: false, error: reason }
+  }
+}
+
+const REPORTED: Record<string, MessageStatus> = {
+  "email.sent": "sent",
+  "email.delivery_delayed": "delayed",
+  "email.delivered": "delivered",
+  "email.failed": "failed",
+  "email.suppressed": "failed",
+  "email.bounced": "bounced",
+  "email.complained": "complained",
+}
+
+export interface ResendReport {
+  type?: string
+  data?: {
+    email_id?: string
+    tags?: Record<string, string> | { name: string; value: string }[]
+    bounce?: { message?: string }
+    failed?: { reason?: string }
+  }
+}
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+
+/** Saves what Resend says happened to an email. Emails that DakghorOS didn't send (replies from Gmail) are ignored. */
+export async function saveReport(ctx: BusinessContext, report: ResendReport) {
+  const status = REPORTED[report.type ?? ""]
+  const tags = report.data?.tags
+  const id = Array.isArray(tags) ? tags.find((t) => t.name === "message")?.value : tags?.message
+  if (!status || !id || !UUID.test(id)) return
+  const error =
+    report.type === "email.suppressed"
+      ? "Resend didn't send it, because an earlier email to this address bounced."
+      : status === "bounced"
+        ? (report.data?.bounce?.message ?? "The address doesn't accept emails.")
+        : status === "failed"
+          ? (report.data?.failed?.reason ?? "Resend could not send it.")
+          : null
+  const { error: saveError } = await ctx.supabase
+    .from("messages")
+    .update({ status, provider_id: report.data?.email_id ?? null, error })
+    .eq("business_id", ctx.business.id)
+    .eq("id", id)
+    .in("status", before(status))
+  if (saveError) throw saveError
+}

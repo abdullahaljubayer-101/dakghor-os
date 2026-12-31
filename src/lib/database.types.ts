@@ -53,6 +53,8 @@ export type Database = {
           shopify_client_secret: string | null
           steadfast_api_key: string | null
           steadfast_secret_key: string | null
+          resend_api_key: string | null
+          resend_webhook_secret: string | null
           updated_at: string
         }
         Insert: {
@@ -60,6 +62,8 @@ export type Database = {
           shopify_client_secret?: string | null
           steadfast_api_key?: string | null
           steadfast_secret_key?: string | null
+          resend_api_key?: string | null
+          resend_webhook_secret?: string | null
           updated_at?: string
         }
         Update: {
@@ -67,6 +71,8 @@ export type Database = {
           shopify_client_secret?: string | null
           steadfast_api_key?: string | null
           steadfast_secret_key?: string | null
+          resend_api_key?: string | null
+          resend_webhook_secret?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -79,6 +85,72 @@ export type Database = {
           },
         ]
       }
+      notification_settings: {
+        Row: {
+          business_id: string
+          event: string
+          channel: string
+          enabled: boolean
+          subject: string | null
+          body: string | null
+          updated_at: string
+        }
+        Insert: {
+          business_id: string
+          event: string
+          channel: string
+          enabled?: boolean
+          subject?: string | null
+          body?: string | null
+          updated_at?: string
+        }
+        Update: Partial<Database["public"]["Tables"]["notification_settings"]["Insert"]>
+        Relationships: []
+      }
+      messages: {
+        Row: {
+          id: string
+          business_id: string
+          order_id: string | null
+          event: string
+          channel: string
+          recipient: string
+          subject: string | null
+          body: string
+          status: string
+          error: string | null
+          provider_id: string | null
+          is_test: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          business_id: string
+          order_id?: string | null
+          event: string
+          channel: string
+          recipient: string
+          subject?: string | null
+          body: string
+          status?: string
+          error?: string | null
+          provider_id?: string | null
+          is_test?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: Partial<Database["public"]["Tables"]["messages"]["Insert"]>
+        Relationships: [
+          {
+            foreignKeyName: "messages_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       businesses: {
         Row: {
           created_at: string
@@ -87,8 +159,10 @@ export type Database = {
           logo_url: string | null
           owner_avatar_url: string | null
           name: string
+          order_email_from: string | null
           owner_id: string
           owner_name: string
+          resend_connected: boolean
           shopify_client_id: string | null
           shopify_connected: boolean
           shopify_last_order_created_at: string | null
@@ -109,6 +183,8 @@ export type Database = {
           name: string
           owner_id: string
           owner_name: string
+          order_email_from?: string | null
+          resend_connected?: boolean
           shopify_client_id?: string | null
           shopify_connected?: boolean
           shopify_last_order_created_at?: string | null
@@ -129,6 +205,8 @@ export type Database = {
           name?: string
           owner_id?: string
           owner_name?: string
+          order_email_from?: string | null
+          resend_connected?: boolean
           shopify_client_id?: string | null
           shopify_connected?: boolean
           shopify_last_order_created_at?: string | null
@@ -826,3 +904,4 @@ export type StockMoveRow = Database["public"]["Tables"]["stock_moves"]["Row"]
 export type ProductListRow = Database["public"]["Views"]["product_list"]["Row"]
 export type PurchaseListRow = Database["public"]["Views"]["purchase_list"]["Row"]
 export type CustomerListRow = Database["public"]["Views"]["customer_list"]["Row"]
+export type MessageRow = Database["public"]["Tables"]["messages"]["Row"]
