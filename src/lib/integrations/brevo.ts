@@ -103,6 +103,12 @@ export async function createAudience(apiKey: string, name: string, people: { ema
   throw new BrevoError("Brevo is still reading the list of people. DakghorOS tries again later.", true)
 }
 
+/**
+ * The page behind the stop link in an email. It says what people would miss, and nothing stops until they press the
+ * button on it. The text is changed at Brevo: Settings, Campaigns, Unsubscribe pages.
+ */
+const STOP_PAGE = "6b36a1197e9a966767cd27f5"
+
 /** Makes the campaign at Brevo. Nothing is sent yet. */
 export async function createCampaign(
   apiKey: string,
@@ -115,6 +121,7 @@ export async function createCampaign(
     subject: c.subject,
     htmlContent: c.html,
     recipients: { listIds: [c.listId] },
+    unsubscriptionPageId: STOP_PAGE,
   })
   return id
 }
