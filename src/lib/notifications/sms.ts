@@ -3,7 +3,7 @@ import "server-only"
 import { after } from "next/server"
 
 import { getGreenWebToken, type BusinessContext } from "@/lib/dal"
-import type { OrderRow } from "@/lib/database.types"
+import type { OrderEventRow, OrderRow } from "@/lib/database.types"
 import { eachLimit } from "@/lib/each-limit"
 import { GreenWebError, sendSms } from "@/lib/integrations/greenweb"
 import { LIVE_SOURCES, normalizeBdPhone } from "@/lib/orders"
@@ -43,7 +43,7 @@ const NO_PHONE = "The order has no Bangladeshi mobile number. Correct it on the 
 export async function deliverSms(
   ctx: BusinessContext,
   token: string,
-  message: { event: string; orderId: string | null; phone: string; body: string; isTest?: boolean },
+  message: { event: string; orderId: string | null; orderEventId?: string; phone: string; body: string; isTest?: boolean },
 ): Promise<Result | null> {
   const to = normalizeBdPhone(message.phone)
   const { data: row, error } = await ctx.supabase
@@ -51,6 +51,7 @@ export async function deliverSms(
     .insert({
       business_id: ctx.business.id,
       order_id: message.orderId,
+      order_event_id: message.orderEventId ?? null,
       event: message.event,
       channel: "sms",
       recipient: to ?? (message.phone.trim() || "No phone number"),
@@ -64,10 +65,20 @@ export async function deliverSms(
   return to ? sendRow(ctx, token, { id: row.id, to, body: message.body }) : { ok: false, error: NO_PHONE }
 }
 
-const smsText = (ctx: BusinessContext, own: string | null | undefined, eventId: string, order: OrderRow) =>
-  renderSms(own ?? findEvent(eventId)!.sms, orderDetails(order, ctx.business.name, "sms"))
+/** The text of an SMS about an order: yours, or the built-in one. */
+export const smsText = (
+  ctx: BusinessContext,
+  own: string | null | undefined,
+  eventId: string,
+  order: OrderRow,
+  about?: Pick<OrderEventRow, "event" | "amount"> | null,
+) => renderSms(own ?? findEvent(eventId)!.sms, orderDetails(order, ctx.business.name, "sms", about))
 
-const dhakaHour = (now: Date) => (now.getUTCHours() + 6) % 24
+/** 9 AM to 9 PM in Bangladesh. Outside it, only the customer who just placed an order gets an SMS. */
+export function isDaytime(now = new Date()): boolean {
+  const hour = (now.getUTCHours() + 6) % 24
+  return hour >= 9 && hour < 21
+}
 
 /**
  * Tells the customers of new orders that their order came in. Every new order goes through here right away, and the
@@ -90,8 +101,7 @@ export async function sendOrderPlacedSms(ctx: BusinessContext, orderIds?: string
   if (!token) return 0
 
   const now = new Date()
-  const hour = dhakaHour(now)
-  const reach = hour >= 9 && hour < 21 ? DAY : 30 * MINUTE
+  const reach = isDaytime(now) ? DAY : 30 * MINUTE
   const since = new Date(Math.max(now.getTime() - reach, new Date(setting.enabled_at).getTime())).toISOString()
   let query = ctx.supabase
     .from("orders")
@@ -141,13 +151,12 @@ export function textNewOrders(ctx: BusinessContext, orderIds: string[]) {
   })
 }
 
-/** For the sync: the orders that were missed, and SMS that never got a result. */
+/** For the sync: the orders that were missed, and messages that never got a result. */
 export async function catchUpSms(ctx: BusinessContext): Promise<number> {
   const { error } = await ctx.supabase
     .from("messages")
     .update({ status: "failed", error: NO_ANSWER })
     .eq("business_id", ctx.business.id)
-    .eq("channel", "sms")
     .eq("status", "sending")
     .lt("updated_at", new Date(Date.now() - 10 * MINUTE).toISOString())
   if (error) throw error
@@ -158,7 +167,7 @@ export async function catchUpSms(ctx: BusinessContext): Promise<number> {
 export async function resendSms(ctx: BusinessContext, messageId: string): Promise<Result> {
   const { data: message, error } = await ctx.supabase
     .from("messages")
-    .select("id, event, orders(*)")
+    .select("id, event, orders(*), order_events(event, amount)")
     .eq("business_id", ctx.business.id)
     .eq("id", messageId)
     .eq("channel", "sms")
@@ -181,7 +190,7 @@ export async function resendSms(ctx: BusinessContext, messageId: string): Promis
     .eq("channel", "sms")
     .maybeSingle()
   if (settingError) return { ok: false, error: settingError.message }
-  const body = smsText(ctx, setting?.body, message.event, order)
+  const body = smsText(ctx, setting?.body, message.event, order, message.order_events)
 
   // Only one click can take it, so a double click doesn't send it twice.
   const { data: taken, error: takeError } = await ctx.supabase

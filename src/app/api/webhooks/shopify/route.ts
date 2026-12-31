@@ -4,6 +4,7 @@ import { mergeCustomers, syncCustomer } from "@/lib/customers"
 import { getShopifyCredentials } from "@/lib/dal"
 import { orderOfFulfillment } from "@/lib/integrations/shopify"
 import { jobContext } from "@/lib/jobs/context"
+import { tellCustomers } from "@/lib/notifications/order-messages"
 import { importShopifyOrder } from "@/lib/order-import"
 import { refreshOrders } from "@/lib/order-refresh"
 import { settleLevels, syncProduct } from "@/lib/stock"
@@ -27,6 +28,7 @@ export async function POST(request: Request) {
     }
 
     const topic = request.headers.get("x-shopify-topic") ?? ""
+    if (topic.startsWith("orders/") || topic.startsWith("fulfillment_orders/")) tellCustomers(ctx)
     const message = JSON.parse(body) as Record<string, unknown>
     if (topic === "customers/merge") {
       const ids = ["kept", "deleted"].map((k) => Number(String(message[`admin_graphql_api_customer_${k}_id`]).split("/").pop()))

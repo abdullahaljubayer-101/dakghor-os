@@ -562,7 +562,7 @@ export interface Tracking {
 }
 
 /**
- * Marks the order Fulfilled (with the Steadfast tracking number, emailing the customer) and Delivered.
+ * Marks the order Fulfilled (with the Steadfast tracking number) and Delivered. `notify` lets Shopify email the customer.
  * Safe to repeat: fulfilled items aren't fulfilled again, and delivered fulfillments are left alone.
  */
 export async function markFulfilledAndDelivered(
@@ -570,6 +570,7 @@ export async function markFulfilledAndDelivered(
   token: string,
   shopifyOrderId: number,
   tracking: Tracking,
+  notify: boolean,
 ): Promise<void> {
   const state = await orderState(creds, token, shopifyOrderId)
   if (state.cancelledAt) throw new ShopifyError("the order is cancelled in Shopify, so it can't be fulfilled.")
@@ -599,7 +600,7 @@ export async function markFulfilledAndDelivered(
       {
         fulfillment: {
           lineItemsByFulfillmentOrder: open.map((f) => ({ fulfillmentOrderId: f.id })),
-          notifyCustomer: true,
+          notifyCustomer: notify,
           trackingInfo: tracking.number
             ? { company: "Steadfast", number: tracking.number, url: `https://steadfast.com.bd/t/${tracking.number}` }
             : { company: "Steadfast" },
@@ -646,7 +647,7 @@ function alreadyCancelled(state: OrderState): CancelResult {
 }
 
 /**
- * Cancels the order: refunds whatever was paid to the original payment method and emails the customer. `restock`
+ * Cancels the order: refunds whatever was paid to the original payment method. `notify` emails the customer. `restock`
  * puts the items back into stock; a parcel that already left only comes back into stock once it's received.
  * With `refund` off no money goes back, so the caller can send back a part.
  * Does nothing if it's already cancelled in Shopify.
@@ -657,7 +658,8 @@ export async function cancelOrder(
   shopifyOrderId: number,
   staffNote: string,
   restock: boolean,
-  refund = true,
+  refund: boolean,
+  notify: boolean,
 ): Promise<CancelResult> {
   const state = await orderState(creds, token, shopifyOrderId)
   if (state.cancelledAt) return alreadyCancelled(state)
@@ -667,7 +669,7 @@ export async function cancelOrder(
   const reopened = state.fulfillmentOrders.nodes.filter((f) => f.status === "IN_PROGRESS").map((f) => f.id)
   try {
     for (const id of reopened) await openFulfillmentOrder(creds, token, id)
-    return await runCancel(creds, token, shopifyOrderId, staffNote, restock, refund)
+    return await runCancel(creds, token, shopifyOrderId, staffNote, restock, refund, notify)
   } catch (e) {
     // Not cancelled after all: put "In progress" back so Shopify still matches DakghorOS.
     const now = await orderState(creds, token, shopifyOrderId).catch(() => null)
@@ -683,7 +685,8 @@ async function runCancel(
   shopifyOrderId: number,
   staffNote: string,
   restock: boolean,
-  refund = true,
+  refund: boolean,
+  notify: boolean,
 ): Promise<CancelResult> {
   const data = await graphql<{
     orderCancel: { job: { id: string; done: boolean } | null; orderCancelUserErrors: { message: string }[] }
@@ -691,13 +694,13 @@ async function runCancel(
     creds,
     token,
     /* GraphQL */ `
-      mutation Cancel($orderId: ID!, $staffNote: String, $restock: Boolean!, $refund: Boolean!) {
+      mutation Cancel($orderId: ID!, $staffNote: String, $restock: Boolean!, $refund: Boolean!, $notify: Boolean!) {
         orderCancel(
           orderId: $orderId
           reason: OTHER
           restock: $restock
           refundMethod: { originalPaymentMethodsRefund: $refund }
-          notifyCustomer: true
+          notifyCustomer: $notify
           staffNote: $staffNote
         ) {
           job { id done }
@@ -705,7 +708,7 @@ async function runCancel(
         }
       }
     `,
-    { orderId: orderGid(shopifyOrderId), staffNote: staffNote.slice(0, 255), restock, refund },
+    { orderId: orderGid(shopifyOrderId), staffNote: staffNote.slice(0, 255), restock, refund, notify },
   )
   userErrors(data.orderCancel.orderCancelUserErrors)
 

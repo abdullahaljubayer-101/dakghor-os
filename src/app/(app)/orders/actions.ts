@@ -17,6 +17,7 @@ import { bkashNote, cancelledChange, errorMessage, pushToShopify, shopifySession
 import { saveConsignmentIds } from "@/lib/payouts"
 import { recordOrderStock } from "@/lib/stock"
 import { markAsPaid } from "@/lib/integrations/shopify"
+import { ownEmails, tellCustomers } from "@/lib/notifications/order-messages"
 import { recordBkashRefund } from "@/lib/integrations/shopify-orders"
 import {
   bulkCreateOrders,
@@ -55,6 +56,7 @@ export async function fetchOrdersAction(): Promise<ActionResult> {
   const creds = await getShopifyCredentials(ctx)
   if (!creds) return fail("Connect Shopify in Settings first.")
   const firstFetch = !ctx.business.shopify_last_order_created_at
+  tellCustomers(ctx)
 
   const { added, error } = await importNewOrders(ctx, creds)
   if (error) {
@@ -185,6 +187,7 @@ export async function sendToSteadfastAction(orderIds: string[]): Promise<ActionR
   let sent = 0
   const booked: OrderRow[] = []
   const now = new Date().toISOString()
+  tellCustomers(ctx)
   for (const result of results) {
     const entry = toSend.find((t) => t.parcel.invoice === result.invoice)
     if (!entry) continue
@@ -213,9 +216,10 @@ export async function sendToSteadfastAction(orderIds: string[]): Promise<ActionR
   // Mirror "Processing" in Shopify as "In progress". The parcel is booked either way, so this never undoes a send.
   if (booked.length) {
     const token = shopifySession(shopCreds)
+    const own = new Set<string>() // Shopify never emails about this step
     await eachLimit(booked, 4, async (o) => {
       try {
-        await pushToShopify(shopCreds, token, o, "processing", "booked in Steadfast")
+        await pushToShopify(shopCreds, token, o, "processing", own, "booked in Steadfast")
       } catch (e) {
         problems.push(`${o.order_number}: sent, but Shopify could not mark it in progress: ${errorMessage(e)}`)
       }
@@ -232,7 +236,9 @@ export async function sendToSteadfastAction(orderIds: string[]): Promise<ActionR
 // ---------- Sync order status (Steadfast -> DakghorOS + Shopify) ----------
 
 export async function syncOrderStatusAction(): Promise<ActionResult> {
-  const result = await syncOrders(await requireBusiness())
+  const ctx = await requireBusiness()
+  tellCustomers(ctx)
+  const result = await syncOrders(ctx)
   refresh()
   return result
 }
@@ -241,6 +247,7 @@ export async function syncOrderStatusAction(): Promise<ActionResult> {
 export async function refundSentAction(id: string): Promise<ActionResult> {
   if (!z.uuid().safeParse(id).success) return fail("Order not found.")
   const ctx = await requireBusiness()
+  tellCustomers(ctx)
   const { data, error } = await ctx.supabase
     .from("orders")
     .update({ refund_due: 0 })
@@ -367,6 +374,8 @@ export async function updateStatusesAction(input: {
   }
   let usedShopify = false
   let bkashNotes = ""
+  const own = await ownEmails(ctx)
+  tellCustomers(ctx)
 
   await eachLimit(orders, 4, async (o) => {
     const wantsCancel = (target === "cancelled" || cancelsByPayment) && o.order_status !== "cancelled"
@@ -383,7 +392,7 @@ export async function updateStatusesAction(input: {
         usedShopify = true
         // Choosing Refunded sends everything back; Cancelled keeps the delivery charge of a parcel that was sent.
         const keep = newPayment === "refunded" ? 0 : deliveryKept(o)
-        const result = await pushToShopify(creds, token, o, "cancelled", "set by hand in DakghorOS", keep)
+        const result = await pushToShopify(creds, token, o, "cancelled", own, "set by hand in DakghorOS", keep)
         const cancelled = cancelledChange(o, result, keep)
         Object.assign(change, cancelled)
         if (result?.refundProblem) problems.push(`${o.order_number}: ${result.refundProblem}`)
@@ -393,14 +402,14 @@ export async function updateStatusesAction(input: {
         if (target && o.order_status !== target) {
           const { creds, token } = await shopify()
           usedShopify = true
-          await pushToShopify(creds, token, o, target, "set by hand in DakghorOS")
+          await pushToShopify(creds, token, o, target, own, "set by hand in DakghorOS")
           change.order_status = target
         }
         if (newPayment === "refunded" && o.payment_status === "delivery_paid") {
           // The delivery charge was kept, and is sent back after all.
           const { creds, token } = await shopify()
           usedShopify = true
-          if (o.shopify_order_id !== null) await recordBkashRefund(creds, await token(), o.shopify_order_id, Number(o.bkash_kept))
+          if (o.shopify_order_id !== null) await recordBkashRefund(creds, await token(), o.shopify_order_id, Number(o.bkash_kept), !own.has("refund_sent"))
           change.payment_status = "refunded"
           change.bkash_kept = 0
           change.refund_due = Number(o.refund_due) + Number(o.bkash_kept)

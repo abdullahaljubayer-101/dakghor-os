@@ -34,6 +34,7 @@ import {
   orderItems,
   type OrderItem,
 } from "@/lib/orders"
+import { ownEmails, tellCustomers } from "@/lib/notifications/order-messages"
 import { importShopifyOrder } from "@/lib/order-import"
 import { itemChanges, recordOrderEdit, settleLevels } from "@/lib/stock"
 
@@ -208,6 +209,8 @@ export async function editOrderAction(input: z.input<typeof editSchema>): Promis
     const creds = await getShopifyCredentials(ctx)
     if (!creds) return fail(NOT_CONNECTED)
     const token = await getAccessToken(creds)
+    const own = await ownEmails(ctx)
+    tellCustomers(ctx)
 
     const live = await fetchEditableOrder(creds, token, order.shopify_order_id)
     if (lines.some((l) => !live.lines.some((x) => x.id === l.lineId))) {
@@ -245,14 +248,14 @@ export async function editOrderAction(input: z.input<typeof editSchema>): Promis
     const stage = order.order_status as "pending" | "hold" | "processing"
     const { total, note, sendBack } = await whileChanging(ctx, order.id, async () => {
       const { result, note } = await withOpenOrder(creds, token, order.shopify_order_id!, stage, () =>
-        editOrder(creds, token, order.shopify_order_id!, change, true),
+        editOrder(creds, token, order.shopify_order_id!, change, !own.has("order_changed")),
       )
       return { total: result, note, ...(await saveEdit(ctx, creds, order, change, result)) }
     })
     let money = ""
     if (sendBack > 0) {
       money = ` Send ${formatTaka(sendBack)} back to the customer by bKash.`
-      await recordBkashRefund(creds, token, order.shopify_order_id, sendBack).catch((e) => {
+      await recordBkashRefund(creds, token, order.shopify_order_id, sendBack, !own.has("refund_sent")).catch((e) => {
         money += ` Shopify could not record that: ${errorMessage(e)}`
       })
     }
@@ -351,6 +354,7 @@ export async function addBkashPaymentAction(id: string, amount: number): Promise
     if (amount > due) return fail(`Only ${formatTaka(due)} is still to be paid.`)
     const creds = await getShopifyCredentials(ctx)
     if (!creds) return fail(NOT_CONNECTED)
+    tellCustomers(ctx)
     await takePayment(ctx, creds, await getAccessToken(creds), order, amount)
     refresh()
     return { ok: true, message: amount === due ? `${order.order_number} is now fully paid by bKash.` : `Saved. The rider collects the other ${formatTaka(courierCodAmount({ ...order, bkash_paid: Number(order.bkash_paid) + amount }))}.` }
@@ -475,6 +479,7 @@ export async function createOrderAction(input: z.input<typeof newOrderSchema>): 
     }
     const paid = Math.min(bkashPaid, Number(order.total_amount))
     if (paid > 0) {
+      tellCustomers(ctx)
       await takePayment(ctx, creds, token, order, paid).catch((e) =>
         problems.push(`The bKash payment was not saved: ${errorMessage(e)}`),
       )

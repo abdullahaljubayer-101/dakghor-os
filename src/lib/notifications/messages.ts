@@ -9,17 +9,20 @@ export type MessageStatus = (typeof MESSAGE_STATUSES)[number]
 
 const before = (status: MessageStatus) => MESSAGE_STATUSES.slice(0, MESSAGE_STATUSES.indexOf(status))
 
-/** Sends one email and keeps it in the history, also when it fails. */
+const ALREADY_THERE = "23505"
+
+/** Sends one email and keeps it in the history, also when it fails. Null when this one was already sent. */
 export async function deliverEmail(
   ctx: BusinessContext,
   creds: { apiKey: string; from: string },
-  message: { event: string; orderId: string | null; to: string; subject: string; html: string; text: string; isTest?: boolean },
-): Promise<{ ok: true } | { ok: false; error: string }> {
+  message: { event: string; orderId: string | null; orderEventId?: string; to: string; subject: string; html: string; text: string; isTest?: boolean },
+): Promise<{ ok: true } | { ok: false; error: string } | null> {
   const { data: row, error } = await ctx.supabase
     .from("messages")
     .insert({
       business_id: ctx.business.id,
       order_id: message.orderId,
+      order_event_id: message.orderEventId ?? null,
       event: message.event,
       channel: "email",
       recipient: message.to,
@@ -29,7 +32,7 @@ export async function deliverEmail(
     })
     .select("id")
     .single()
-  if (error) return { ok: false, error: error.message }
+  if (error) return error.code === ALREADY_THERE ? null : { ok: false, error: error.message }
 
   try {
     const providerId = await sendEmail(creds.apiKey, {
@@ -79,12 +82,15 @@ export interface ResendReport {
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
-/** Saves what Resend says happened to an email. Emails that DakghorOS didn't send (replies from Gmail) are ignored. */
-export async function saveReport(ctx: BusinessContext, report: ResendReport) {
+/**
+ * Saves what Resend says happened to an email. Emails that DakghorOS didn't send (replies from Gmail) are ignored.
+ * True when an email about an order never arrived, so the customer can still get an SMS.
+ */
+export async function saveReport(ctx: BusinessContext, report: ResendReport): Promise<boolean> {
   const status = REPORTED[report.type ?? ""]
   const tags = report.data?.tags
   const id = Array.isArray(tags) ? tags.find((t) => t.name === "message")?.value : tags?.message
-  if (!status || !id || !UUID.test(id)) return
+  if (!status || !id || !UUID.test(id)) return false
   const error =
     report.type === "email.suppressed"
       ? "Resend didn't send it, because an earlier email to this address bounced."
@@ -104,4 +110,19 @@ export async function saveReport(ctx: BusinessContext, report: ResendReport) {
     .eq("id", id)
     .in("status", before(status))
   if (saveError) throw saveError
+  if (status !== "failed" && status !== "bounced") return false
+
+  // Opened again, so the next round sees that the email didn't make it. An SMS that already went out isn't repeated.
+  const { data: message, error: readError } = await ctx.supabase
+    .from("messages")
+    .select("order_event_id")
+    .eq("business_id", ctx.business.id)
+    .eq("id", id)
+    .eq("status", status)
+    .maybeSingle()
+  if (readError) throw readError
+  if (!message?.order_event_id) return false
+  const { error: openError } = await ctx.supabase.from("order_events").update({ handled_at: null }).eq("id", message.order_event_id)
+  if (openError) throw openError
+  return true
 }

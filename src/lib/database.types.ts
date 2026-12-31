@@ -126,6 +126,7 @@ export type Database = {
           error: string | null
           provider_id: string | null
           is_test: boolean
+          order_event_id: string | null
           created_at: string
           updated_at: string
         }
@@ -133,6 +134,7 @@ export type Database = {
           id?: string
           business_id: string
           order_id?: string | null
+          order_event_id?: string | null
           event: string
           channel: string
           recipient: string
@@ -149,6 +151,43 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "messages_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "messages_order_event_id_fkey"
+            columns: ["order_event_id"]
+            isOneToOne: false
+            referencedRelation: "order_events"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      order_events: {
+        Row: {
+          id: string
+          business_id: string
+          order_id: string
+          event: string
+          amount: number | null
+          created_at: string
+          handled_at: string | null
+        }
+        Insert: {
+          id?: string
+          business_id: string
+          order_id: string
+          event: string
+          amount?: number | null
+          created_at?: string
+          handled_at?: string | null
+        }
+        Update: Partial<Database["public"]["Tables"]["order_events"]["Insert"]>
+        Relationships: [
+          {
+            foreignKeyName: "order_events_order_id_fkey"
             columns: ["order_id"]
             isOneToOne: false
             referencedRelation: "orders"
@@ -912,4 +951,5 @@ export type StockMoveRow = Database["public"]["Tables"]["stock_moves"]["Row"]
 export type ProductListRow = Database["public"]["Views"]["product_list"]["Row"]
 export type PurchaseListRow = Database["public"]["Views"]["purchase_list"]["Row"]
 export type CustomerListRow = Database["public"]["Views"]["customer_list"]["Row"]
+export type OrderEventRow = Database["public"]["Tables"]["order_events"]["Row"]
 export type MessageRow = Database["public"]["Tables"]["messages"]["Row"]

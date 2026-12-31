@@ -5,7 +5,7 @@ import { z } from "zod"
 
 import type { ActionResult } from "@/app/(app)/orders/actions"
 import { getGreenWebToken, getResendCredentials, requireBusiness } from "@/lib/dal"
-import { BODY_MAX, defaultText, findEvent, isChannel, isLive, SUBJECT_MAX, type Channel } from "@/lib/notifications/events"
+import { BODY_MAX, defaultText, findEvent, isChannel, SUBJECT_MAX, type Channel } from "@/lib/notifications/events"
 import { deliverEmail } from "@/lib/notifications/messages"
 import { renderEmail, renderSms, SAMPLE_ITEMS, sampleDetails, textProblem } from "@/lib/notifications/render"
 import { deliverSms, resendSms } from "@/lib/notifications/sms"
@@ -34,8 +34,10 @@ function readText(eventId: string, channel: string, input: MessageText) {
 }
 
 export async function switchNotificationAction(eventId: string, channel: string, enabled: boolean): Promise<ActionResult> {
-  if (!findEvent(eventId) || !isChannel(channel) || typeof enabled !== "boolean") return { ok: false, message: "This message doesn't exist." }
-  if (!isLive(eventId, channel)) return { ok: false, message: "This message can't be switched on yet." }
+  const event = findEvent(eventId)
+  if (!event || !isChannel(channel) || (channel === "email" && !event.email) || typeof enabled !== "boolean") {
+    return { ok: false, message: "This message doesn't exist." }
+  }
   const ctx = await requireBusiness()
   if (enabled && channel === "sms" && !ctx.business.greenweb_connected) return { ok: false, message: "Connect Green Web in Settings first." }
   if (enabled && channel === "email" && !ctx.business.resend_connected) return { ok: false, message: "Connect Resend in Settings first." }
@@ -95,6 +97,7 @@ export async function sendTestEmailAction(eventId: string, to: string, input: Me
     isTest: true,
   })
   refresh()
+  if (!result) return { ok: false, message: "This test was already sent." }
   return result.ok ? { ok: true, message: `Test sent to ${address.data}.` } : { ok: false, message: result.error }
 }
 

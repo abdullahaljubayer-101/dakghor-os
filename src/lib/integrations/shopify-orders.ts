@@ -546,12 +546,13 @@ export async function recordBkashPayment(
   throw new ShopifyError(`Shopify did not take the payment (${res.status}).`)
 }
 
-/** Records money sent back to the customer by bKash, and emails them about it. */
+/** Records money sent back to the customer by bKash. `notify` lets Shopify email them about it. */
 export async function recordBkashRefund(
   creds: ShopifyCredentials,
   token: string,
   shopifyOrderId: number,
   amount: number,
+  notify: boolean,
 ): Promise<void> {
   const id = orderGid(shopifyOrderId)
   const read = await graphql<{
@@ -585,7 +586,7 @@ export async function recordBkashRefund(
     `mutation Refund($input: RefundInput!, $key: String!) {
       refundCreate(input: $input) @idempotent(key: $key) { userErrors { message } }
     }`,
-    { input: { orderId: id, notify: true, note: "Sent back by bKash", transactions }, key: crypto.randomUUID() },
+    { input: { orderId: id, notify, note: "Sent back by bKash", transactions }, key: crypto.randomUUID() },
   )
   userErrors(data.refundCreate.userErrors)
 }

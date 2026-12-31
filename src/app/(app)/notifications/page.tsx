@@ -5,7 +5,7 @@ import { Suspense } from "react"
 import { PageHeader } from "@/components/stat-card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { requireBusiness } from "@/lib/dal"
-import { CHANNELS, EVENTS, isLive, type Channel } from "@/lib/notifications/events"
+import { CHANNELS, EVENTS, type Channel } from "@/lib/notifications/events"
 
 import { EventSwitch } from "./event-switch"
 import { SmsBalance } from "./sms-balance"
@@ -33,7 +33,6 @@ async function Events() {
     .eq("business_id", business.id)
   if (error) throw error
   const setting = (event: string, channel: Channel) => settings.find((s) => s.event === event && s.channel === channel)
-  const locked = EVENTS.some((e) => CHANNELS.some((c) => (c === "sms" || e.email) && !isLive(e.id, c)))
 
   return (
     <div className="grid gap-4">
@@ -43,7 +42,7 @@ async function Events() {
           <Link href="/settings?tab=integrations" className="font-medium underline underline-offset-4">
             Connect it in Settings
           </Link>{" "}
-          to send a test.
+          to switch one on.
         </p>
       )}
       {business.greenweb_connected ? (
@@ -59,12 +58,14 @@ async function Events() {
           to switch one on.
         </p>
       )}
-      {locked && (
-        <p className="text-sm text-muted-foreground">
-          Gray switches are locked, because those messages don&apos;t go out by themselves yet. You can already read and change
-          every text. Until then Shopify keeps sending its own emails.
+      <div className="grid gap-1 text-sm text-muted-foreground">
+        <p>
+          With both switches on, a customer gets the email. The SMS goes to customers without an email address, and when the
+          email doesn&apos;t arrive. Only &quot;Order placed&quot; always sends its SMS.
         </p>
-      )}
+        <p>SMS go out from 9 AM to 9 PM and wait for the morning otherwise. Only &quot;Order placed&quot; doesn&apos;t wait.</p>
+        <p>While an email is switched off here, Shopify keeps sending its own one if it has one.</p>
+      </div>
       <div className="overflow-hidden rounded-xl border bg-background">
         <div className={`${GRID} border-b bg-muted/40 py-2 text-xs font-medium text-muted-foreground`}>
           <span>When</span>
@@ -97,7 +98,6 @@ async function Events() {
                     channel={channel}
                     label={`${channel === "email" ? "Email" : "SMS"}: ${event.label}`}
                     enabled={setting(event.id, channel)?.enabled ?? false}
-                    live={isLive(event.id, channel)}
                     connected={channel === "email" ? business.resend_connected : business.greenweb_connected}
                   />
                 )}

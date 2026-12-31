@@ -1,5 +1,6 @@
 import "server-only"
 
+import { sendOrderMessages } from "@/lib/notifications/order-messages"
 import { catchUpSms } from "@/lib/notifications/sms"
 import { errorMessage, syncOrders } from "@/lib/order-sync"
 
@@ -22,6 +23,13 @@ export async function runOrderSync(): Promise<{ ok: boolean; message: string }> 
   } catch (e) {
     console.error("[sms] catch up", e)
     result.message += ` Missed order SMS could not be checked: ${errorMessage(e)}`
+  }
+  try {
+    const told = await sendOrderMessages(ctx)
+    if (told) result.message += ` Told ${told} customer${told === 1 ? "" : "s"} about their order.`
+  } catch (e) {
+    console.error("[order messages]", e)
+    result.message += ` Order messages could not be sent: ${errorMessage(e)}`
   }
   await recordRun(ctx, { job: "payouts", ...result })
   return result

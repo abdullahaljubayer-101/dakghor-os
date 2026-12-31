@@ -15,7 +15,6 @@ export const DETAILS = {
   phone: "Customer's phone number",
   tracking: "Link to follow the parcel, empty before it's booked",
   refund: "Money sent back, empty when there is none",
-  coupon: "Coupon code, empty when the customer gets none",
   shop: "Your shop's name",
   items: "The products with their prices, on its own line (email only)",
 } as const
@@ -112,12 +111,15 @@ We've updated your order {order}. This is how it looks now:
 
 To pay on delivery: **{to_pay}**
 
+You already paid more than the new total, so we'll send **{refund}** back by bKash.
+
 If something isn't right, just reply to this email.`,
     },
     sms: `প্রিয় {name}, আপনার অর্ডার {order} পরিবর্তন করা হয়েছে। নতুন মোট {total}।
 ডেলিভারির সময় দেবেন {to_pay}।
+{refund} বিকাশে ফেরত পাঠানো হবে।
 {shop}`,
-    extra: [],
+    extra: ["refund"],
   },
   {
     id: "payment_received",
@@ -152,16 +154,13 @@ Hi {name},
 
 Your order {order} was delivered. Thank you for shopping with {shop}!
 
-A small gift for your next order: use the code **{coupon}** at checkout.
-
 If something is wrong with your order, reply to this email and we'll help you.
 
 {items}`,
     },
     sms: `প্রিয় {name}, আপনার অর্ডার {order} ডেলিভারি হয়েছে।
-পরের অর্ডারে ছাড় পেতে কোড: {coupon}
 ধন্যবাদ, {shop}`,
-    extra: ["coupon"],
+    extra: [],
   },
   {
     id: "order_cancelled",
@@ -248,10 +247,6 @@ If it hasn't arrived, reply to this email and we'll check it.`,
 export const findEvent = (id: unknown) => EVENTS.find((e) => e.id === id) ?? null
 /** For the history, where an event may no longer exist. */
 export const eventLabel = (id: string) => findEvent(id)?.label ?? id
-
-/** What sends by itself so far. A switch stays locked until its message really goes out. */
-const LIVE: Record<Channel, string[]> = { email: [], sms: ["order_placed"] }
-export const isLive = (event: string, channel: Channel) => LIVE[channel].includes(event)
 
 export const defaultText = (event: NotificationEvent, channel: Channel) =>
   channel === "sms" ? { subject: "", body: event.sms } : (event.email ?? { subject: "", body: "" })

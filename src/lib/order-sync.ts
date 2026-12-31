@@ -13,6 +13,7 @@ import {
 } from "@/lib/integrations/shopify"
 import { recordBkashRefund } from "@/lib/integrations/shopify-orders"
 import { getBalance, getDeliveryStatus, SteadfastAuthError, SteadfastError } from "@/lib/integrations/steadfast"
+import { cancelEvent, ownEmails } from "@/lib/notifications/order-messages"
 import { refreshOrders } from "@/lib/order-refresh"
 import { deliveryKept, formatTaka, isPaid, orderLabel, orderStatusFromSteadfast, wasSent } from "@/lib/orders"
 import { sendOrderMoney } from "@/lib/order-money"
@@ -45,7 +46,10 @@ const REJECTION_WINDOW_MS = 6 * 60 * 1000
 const MAX_REJECTIONS_IN_WINDOW = 8
 const MAX_REJECTIONS_PER_RUN = 5
 
-/** Applies the change to Shopify first; DakghorOS only changes if Shopify accepted it. */
+/**
+ * Applies the change to Shopify first; DakghorOS only changes if Shopify accepted it. `own` are the emails DakghorOS
+ * sends itself, so Shopify doesn't send its own version of them.
+ */
 export async function pushToShopify(
   creds: ShopifyCredentials,
   token: () => Promise<string>,
@@ -53,6 +57,7 @@ export async function pushToShopify(
     OrderRow,
     | "shopify_order_id"
     | "steadfast_tracking_code"
+    | "steadfast_status"
     | "order_status"
     | "sent_to_steadfast_at"
     | "steadfast_consignment_id"
@@ -60,24 +65,25 @@ export async function pushToShopify(
     | "refunded"
   >,
   status: OrderStatus,
+  own: Set<string>,
   why: string,
   /** Cancelling: how much of the bKash money stays here for the delivery. The rest goes back to the customer. */
   keep = 0,
 ): Promise<CancelResult | void> {
   if (order.shopify_order_id === null) return // not a Shopify order, so there is nothing to change there
   if (status === "complete") {
-    await markFulfilledAndDelivered(creds, await token(), order.shopify_order_id, {
-      number: order.steadfast_tracking_code,
-    })
+    // Shopify only says "on its way" now that it's delivered, so either of our own emails takes its place.
+    const notify = !own.has("order_sent") && !own.has("order_complete")
+    await markFulfilledAndDelivered(creds, await token(), order.shopify_order_id, { number: order.steadfast_tracking_code }, notify)
   } else if (status === "cancelled") {
     // A parcel that already left isn't on the shelf: its products go back into stock when it's received.
     const note = `Cancelled by DakghorOS: ${why}`
-    const result = await cancelOrder(creds, await token(), order.shopify_order_id, note, !wasSent(order), keep === 0)
+    const result = await cancelOrder(creds, await token(), order.shopify_order_id, note, !wasSent(order), keep === 0, !own.has(cancelEvent(order, order.steadfast_status)))
     const back = Math.round((Number(order.bkash_paid) - Number(order.refunded) - keep) * 100) / 100
     if (keep > 0 && back > 0 && (!result.already || !result.payment)) {
       // The order is cancelled by now, so a refund Shopify refuses must not stop the rest.
       try {
-        await recordBkashRefund(creds, await token(), order.shopify_order_id, back)
+        await recordBkashRefund(creds, await token(), order.shopify_order_id, back, !own.has("refund_sent"))
       } catch (e) {
         result.refundProblem = `cancelled, but Shopify did not record the ${formatTaka(back)} refund: ${errorMessage(e)}`
       }
@@ -170,6 +176,7 @@ async function sync(ctx: BusinessContext, earlierRejections: string[]): Promise<
   if (!sfCreds) return fail("Connect Steadfast in Settings first.")
   if (!shopCreds) return fail("Connect Shopify in Settings first.")
   const token = shopifySession(shopCreds)
+  const own = await ownEmails(ctx)
 
   // Changes made in Shopify come in live; this catches any message that never arrived.
   const problems: string[] = []
@@ -237,7 +244,7 @@ async function sync(ctx: BusinessContext, earlierRejections: string[]): Promise<
           // "unknown" is a parcel deleted before Steadfast took it, so there was no delivery to pay for.
           const keep = status === "cancelled" && lookup.deliveryStatus !== "unknown" ? deliveryKept(order) : 0
           const why = `Steadfast says ${lookup.deliveryStatus.replaceAll("_", " ")}`
-          const result = await pushToShopify(shopCreds!, token, order, status, why, keep)
+          const result = await pushToShopify(shopCreds!, token, { ...order, steadfast_status: lookup.deliveryStatus }, status, own, why, keep)
           if (status === "cancelled") {
             cancelled = cancelledChange(order, result, keep)
             if (result?.refundProblem) problems.push(`${order.order_number}: ${result.refundProblem}`)
@@ -252,7 +259,7 @@ async function sync(ctx: BusinessContext, earlierRejections: string[]): Promise<
       }
       if (status === "processing" && order.order_status === "pending") {
         try {
-          await pushToShopify(shopCreds!, token, order, "processing", "booked in Steadfast")
+          await pushToShopify(shopCreds!, token, order, "processing", own, "booked in Steadfast")
         } catch (e) {
           problems.push(`${order.order_number}: now Processing, but Shopify could not mark it in progress: ${errorMessage(e)}`)
         }

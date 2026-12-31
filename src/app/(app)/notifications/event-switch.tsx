@@ -13,14 +13,12 @@ export function EventSwitch({
   channel,
   label,
   enabled,
-  live,
   connected,
 }: {
   event: string
   channel: Channel
   label: string
   enabled: boolean
-  live: boolean
   connected: boolean
 }) {
   const [on, setOn] = useOptimistic(enabled)
@@ -28,9 +26,9 @@ export function EventSwitch({
   return (
     <Switch
       aria-label={label}
-      title={!live ? "Not ready yet" : connected ? undefined : "Connect it in Settings first"}
+      title={connected ? undefined : "Connect it in Settings first"}
       checked={on}
-      disabled={!live || (!connected && !on) || pending}
+      disabled={(!connected && !on) || pending}
       onCheckedChange={(next) =>
         start(async () => {
           setOn(next)

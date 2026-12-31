@@ -21,7 +21,6 @@ export const sampleDetails = (shop: string, channel: Channel): Details => {
     phone: "01700000000",
     tracking: "https://steadfast.com.bd/t/SAMPLE123",
     refund: `${tk}500`,
-    coupon: "THANKYOU",
     shop,
   }
 }
